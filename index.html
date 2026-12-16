@@ -1,0 +1,2056 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Warframe Market | 全站查價與分類排行</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f1417;
+      --surface: #171d21;
+      --surface-dark: #111619;
+      --surface-hover: #212a30;
+      --border: #28323a;
+      --text: #e4e9ed;
+      --muted: #7f8d99;
+      --teal: #36a39e;
+      --teal-hover: #2c8884;
+      --gold: #e5c158;
+      --green: #48bb78;
+      --blue: #5294ff;
+      --red: #e05d6f;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    /* 頂部導覽列 */
+    .navbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .nav-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 18px;
+      min-height: 56px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .nav-left { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+
+    .brand {
+      font-weight: 800;
+      font-size: 1.02rem;
+      letter-spacing: 0.5px;
+      color: var(--text);
+      cursor: pointer;
+      text-decoration: none;
+      padding: 12px 0;
+    }
+
+    .brand span { color: var(--teal); }
+    .nav-links { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+
+    .nav-link {
+      background: transparent;
+      border: none;
+      border-bottom: 3px solid transparent;
+      color: var(--muted);
+      font-size: 0.86rem;
+      font-weight: 600;
+      padding: 15px 9px 12px;
+      cursor: pointer;
+      transition: 0.15s;
+      white-space: nowrap;
+    }
+
+    .nav-link:hover { color: var(--text); }
+    .nav-link.active { color: var(--teal); border-bottom-color: var(--teal); }
+    .nav-divider { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+
+    .nav-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+
+    .pill-badge {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 4px;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .container { max-width: 1260px; margin: 0 auto; padding: 26px 18px 64px; }
+    .hidden { display: none !important; }
+
+    /* ==================== 視圖 1：首頁（搜尋 + 單品價格圖表） ==================== */
+    .search-page { max-width: 1020px; margin: 44px auto 0; }
+    .search-top-area { max-width: 720px; margin: 0 auto; }
+    .search-header { text-align: center; margin-bottom: 22px; }
+    .search-title { font-size: 2rem; font-weight: 800; letter-spacing: 0.8px; margin-bottom: 6px; }
+    .search-title span { color: var(--teal); }
+    .search-sub { color: var(--muted); font-size: 0.9rem; }
+    .search-box-wrap { position: relative; }
+
+    .hero-search-input {
+      width: 100%;
+      height: 52px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0 46px 0 18px;
+      font-size: 1.02rem;
+      color: var(--text);
+      outline: none;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+      transition: 0.15s;
+    }
+
+    .hero-search-input:focus {
+      border-color: var(--teal);
+      box-shadow: 0 0 0 3px rgba(54, 163, 158, 0.2);
+    }
+
+    .clear-search-btn {
+      position: absolute;
+      right: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 1.3rem;
+      cursor: pointer;
+      padding: 4px 8px;
+    }
+
+    .clear-search-btn:hover { color: var(--text); }
+
+    .search-dropdown {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+      z-index: 50;
+      max-height: 420px;
+      overflow-y: auto;
+    }
+
+    .dropdown-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    .dropdown-item:last-child { border-bottom: none; }
+    .dropdown-item:hover { background: var(--surface-hover); }
+    .dropdown-left { display: flex; align-items: center; gap: 12px; }
+
+    .dropdown-thumb {
+      width: 36px;
+      height: 36px;
+      object-fit: contain;
+      background: rgba(0, 0, 0, 0.3);
+      border-radius: 4px;
+      padding: 3px;
+    }
+
+    .cat-tag {
+      font-size: 0.72rem;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--muted);
+      margin-left: 6px;
+    }
+
+    /* 稀有度 & 紀元徽章 */
+    .rarity-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 4px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+    .rarity-common { background: rgba(184, 115, 51, 0.2); color: #d99b66; border: 1px solid rgba(184, 115, 51, 0.45); }
+    .rarity-uncommon { background: rgba(192, 200, 210, 0.18); color: #d2dbe4; border: 1px solid rgba(192, 200, 210, 0.45); }
+    .rarity-rare { background: rgba(229, 193, 88, 0.18); color: #f3ce65; border: 1px solid rgba(229, 193, 88, 0.5); }
+    .rarity-legendary { background: rgba(196, 132, 255, 0.2); color: #dbb0ff; border: 1px solid rgba(196, 132, 255, 0.55); }
+
+    .era-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 4px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+    .era-lith { background: rgba(184, 115, 51, 0.2); color: #e2a46c; border: 1px solid rgba(184, 115, 51, 0.45); }
+    .era-meso { background: rgba(120, 180, 220, 0.18); color: #8ecae6; border: 1px solid rgba(120, 180, 220, 0.45); }
+    .era-neo { background: rgba(72, 187, 120, 0.18); color: #68d391; border: 1px solid rgba(72, 187, 120, 0.45); }
+    .era-axi { background: rgba(229, 193, 88, 0.18); color: #f3ce65; border: 1px solid rgba(229, 193, 88, 0.45); }
+    .era-requiem { background: rgba(224, 93, 111, 0.2); color: #f28493; border: 1px solid rgba(224, 93, 111, 0.45); }
+    .era-vanguard { background: rgba(196, 132, 255, 0.2); color: #dbb0ff; border: 1px solid rgba(196, 132, 255, 0.45); }
+
+    .suspect-badge {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 4px;
+      margin-left: 6px;
+      background: rgba(224, 93, 111, 0.2);
+      color: #ff8090;
+      border: 1px solid rgba(224, 93, 111, 0.5);
+      vertical-align: middle;
+    }
+
+    /* ==================== WFM 風格單品詳情 + 價格圖表 ==================== */
+    .item-detail-card {
+      margin-top: 26px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    .item-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .detail-title-group { display: flex; align-items: center; gap: 14px; }
+
+    .detail-thumb {
+      width: 58px;
+      height: 58px;
+      object-fit: contain;
+      background: rgba(0, 0, 0, 0.35);
+      border-radius: 8px;
+      padding: 5px;
+      border: 1px solid var(--border);
+    }
+
+    .summary-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px 24px;
+      padding: 12px 22px;
+      background: rgba(0, 0, 0, 0.18);
+      border-bottom: 1px solid var(--border);
+      font-size: 0.88rem;
+      align-items: center;
+    }
+
+    .summary-strip strong { color: var(--gold); font-size: 1rem; margin-left: 4px; }
+    .summary-strip .vol-txt { color: var(--green); margin-left: 4px; font-weight: 600; }
+
+    .chart-section { background: var(--surface-dark); padding: 0 22px 22px; }
+
+    .chart-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+
+    .chart-title { font-size: 1rem; font-weight: 700; padding: 14px 0; }
+    .range-tabs { display: flex; gap: 4px; }
+
+    .range-tab {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--muted);
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 14px 16px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+
+    .range-tab:hover { color: var(--text); }
+    .range-tab.active { color: var(--teal); border-bottom-color: var(--teal); }
+
+    .chart-rank-wrap { margin-bottom: 14px; max-width: 260px; }
+    .chart-rank-label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 5px; }
+
+    .chart-rank-select {
+      width: 100%;
+      background: #0d1114;
+      color: var(--text);
+      border: 1px solid var(--teal);
+      border-radius: 5px;
+      padding: 7px 10px;
+      font-size: 0.9rem;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .price-chart-box { position: relative; height: 300px; width: 100%; }
+    .vol-label-right { text-align: right; font-size: 0.76rem; color: var(--teal); margin: 10px 4px 2px; }
+    .vol-chart-box { position: relative; height: 150px; width: 100%; }
+
+    .chart-legend-bar {
+      margin-top: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px 28px;
+      align-items: center;
+    }
+
+    .legend-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.86rem;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .legend-toggle:hover { color: var(--text); }
+    .legend-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .legend-swatch.band {
+      width: 14px;
+      height: 12px;
+      background: rgba(54, 163, 158, 0.45);
+      border: 1px solid #36a39e;
+    }
+
+    .legend-toggle input[type="checkbox"] {
+      accent-color: var(--teal);
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+    }
+
+    /* ==================== 視圖 2：分類排行榜 ==================== */
+    .ranking-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .ranking-title { font-size: 1.4rem; font-weight: 700; }
+    .ranking-sub { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
+
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      background: var(--surface);
+      padding: 14px 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+
+    .control-group { display: flex; flex-direction: column; gap: 5px; }
+    .control-group label { font-size: 0.78rem; color: var(--muted); }
+
+    select, .filter-input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 0.88rem;
+      outline: none;
+    }
+
+    select:focus, .filter-input:focus { border-color: var(--teal); }
+
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+
+    table { width: 100%; border-collapse: collapse; text-align: left; }
+
+    th {
+      background: rgba(0, 0, 0, 0.2);
+      color: var(--muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    tr:last-child td { border-bottom: none; }
+    tbody tr.clickable-row { cursor: pointer; transition: 0.1s; }
+    tbody tr.clickable-row:hover td { background: var(--surface-hover); }
+
+    .rank-num { font-weight: 700; width: 54px; text-align: center; color: var(--muted); }
+    .rank-1 { color: #ffd700; font-size: 1.08rem; }
+    .rank-2 { color: #c0c0c0; font-size: 1.04rem; }
+    .rank-3 { color: #cd7f32; font-size: 1.04rem; }
+
+    .item-cell { display: flex; align-items: center; gap: 12px; min-width: 220px; }
+
+    .item-thumb {
+      width: 42px;
+      height: 42px;
+      object-fit: contain;
+      background: rgba(0, 0, 0, 0.35);
+      border-radius: 6px;
+      padding: 4px;
+      border: 1px solid var(--border);
+    }
+
+    .item-name { font-weight: 600; font-size: 0.96rem; }
+    .item-sub { font-size: 0.76rem; color: var(--muted); }
+    .item-warn-note { font-size: 0.74rem; color: #ff8090; margin-top: 2px; }
+
+    .price-main { font-size: 1.06rem; font-weight: 700; color: var(--gold); white-space: nowrap; }
+    .price-alt { font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
+
+    .vol-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 0.82rem;
+      background: rgba(72, 187, 120, 0.14);
+      color: var(--green);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .vol-low { background: rgba(138, 150, 163, 0.14); color: var(--muted); }
+
+    /* 內嵌比價／價差欄（名稱右方） */
+    .cmp-cell { min-width: 235px; }
+    .cmp-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .cmp-sub { font-size: 0.76rem; color: var(--muted); margin-top: 3px; }
+
+    .verdict-parts {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      background: rgba(72, 187, 120, 0.16);
+      color: var(--green);
+      border: 1px solid rgba(72, 187, 120, 0.4);
+      white-space: nowrap;
+    }
+
+    .verdict-set {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      background: rgba(54, 163, 158, 0.16);
+      color: #4fd1cb;
+      border: 1px solid rgba(54, 163, 158, 0.45);
+      white-space: nowrap;
+    }
+
+    .verdict-warn {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: rgba(229, 193, 88, 0.14);
+      color: var(--gold);
+      border: 1px solid rgba(229, 193, 88, 0.35);
+      white-space: nowrap;
+    }
+
+    .detail-toggle-btn {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: 0.15s;
+    }
+
+    .detail-toggle-btn:hover,
+    .detail-toggle-btn.open { border-color: var(--teal); color: var(--teal); }
+
+    .expand-row td { background: #12171b; padding: 14px 20px; }
+
+    .breakdown-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.86rem;
+    }
+
+    .parts-breakdown {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 10px;
+    }
+
+    .part-mini-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .part-mini-card.current-part {
+      border-color: var(--teal);
+      background: rgba(54, 163, 158, 0.08);
+    }
+
+    .qty-tag {
+      background: rgba(229, 193, 88, 0.18);
+      color: var(--gold);
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      margin-left: 5px;
+    }
+
+    .wfm-btn {
+      display: inline-block;
+      padding: 7px 14px;
+      background: var(--teal);
+      color: #0e1417;
+      border-radius: 5px;
+      text-decoration: none;
+      font-size: 0.84rem;
+      font-weight: 700;
+      white-space: nowrap;
+      transition: 0.15s;
+    }
+
+    .wfm-btn:hover { background: var(--teal-hover); color: #fff; }
+
+    .mini-btn {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 4px 9px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .mini-btn:hover { border-color: var(--teal); color: var(--teal); }
+
+    .back-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 5px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .back-btn:hover { border-color: var(--teal); color: var(--teal); }
+
+    .pagination {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 18px;
+    }
+
+    .page-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+
+    .page-btn:hover:not(:disabled) { border-color: var(--teal); color: var(--teal); }
+    .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .page-info { font-size: 0.88rem; color: var(--muted); }
+    .empty-msg { text-align: center; padding: 36px 16px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <!-- 頂部導覽列 -->
+  <nav class="navbar">
+    <div class="nav-inner">
+      <div class="nav-left">
+        <a class="brand" onclick="openHome()">WARFRAME<span>.MARKET</span></a>
+        <div class="nav-links">
+          <button class="nav-link active" data-nav="home" onclick="openHome()">搜尋</button>
+          <span class="nav-divider"></span>
+          <button class="nav-link" data-nav="arcane" onclick="openCategory('arcane')">賦能</button>
+          <button class="nav-link" data-nav="warframe" onclick="openCategory('warframe')">Prime 戰甲</button>
+          <button class="nav-link" data-nav="weapon" onclick="openCategory('weapon')">Prime 武器</button>
+          <button class="nav-link" data-nav="companion" onclick="openCategory('companion')">Prime 同伴</button>
+          <button class="nav-link" data-nav="prime_part" onclick="openCategory('prime_part')">Prime 散件</button>
+          <button class="nav-link" data-nav="mod" onclick="openCategory('mod')">Mod</button>
+          <button class="nav-link" data-nav="relic" onclick="openCategory('relic')">遺物</button>
+          <button class="nav-link" data-nav="weapon_other" onclick="openCategory('weapon_other')">一般武器</button>
+          <button class="nav-link" data-nav="misc" onclick="openCategory('misc')">其他雜項</button>
+          <button class="nav-link" data-nav="all" onclick="openCategory('all')">全部</button>
+        </div>
+      </div>
+      <div class="nav-right">
+        <span class="pill-badge">PC</span>
+        <span id="updatedAt"></span>
+      </div>
+    </div>
+  </nav>
+
+  <div class="container">
+    <!-- ==================== 視圖 1：首頁（搜尋 + 單品價格圖表） ==================== -->
+    <div id="homeView" class="search-page">
+      <div class="search-top-area">
+        <div class="search-header">
+          <h1 class="search-title">WARFRAME<span>.MARKET</span></h1>
+          <p class="search-sub" id="heroSub">輸入物品名稱查價與歷史走勢，或點選上方選單看分類排行榜</p>
+        </div>
+
+        <div class="search-box-wrap">
+          <input
+            type="text"
+            id="heroSearchInput"
+            class="hero-search-input"
+            placeholder="搜尋全站物品（中文或英文，例如：淨化喃喃者 Prime、迅發電漿炮、古紀...）"
+            autocomplete="off"
+          />
+          <button class="clear-search-btn hidden" id="clearHeroSearch" title="清除">×</button>
+          <div class="search-dropdown hidden" id="searchDropdown"></div>
+        </div>
+      </div>
+
+      <!-- 單品詳情與 WFM 風格價格圖表區 -->
+      <div id="detailPanel" class="item-detail-card hidden">
+        <div class="item-top-bar">
+          <div class="detail-title-group">
+            <img class="detail-thumb" id="detailThumb" src="" alt="" />
+            <div>
+              <div style="font-size:1.25rem; font-weight:700;" id="detailName"></div>
+              <div style="font-size:0.82rem; color:var(--muted);" id="detailMeta"></div>
+            </div>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center;">
+            <button class="back-btn hidden" id="backToRankBtn" onclick="returnToRanking()">← 返回排行榜</button>
+            <a class="wfm-btn" id="detailWfmLink" href="#" target="_blank" rel="noopener">前往 WFM 交易頁 ↗</a>
+          </div>
+        </div>
+
+        <div class="summary-strip" id="detailSummary"></div>
+
+        <div class="chart-section">
+          <div class="chart-header">
+            <div class="chart-title">價格圖表</div>
+            <div class="range-tabs">
+              <button class="range-tab" id="tab48h" onclick="setChartRange('48h')">48小時</button>
+              <button class="range-tab active" id="tab90d" onclick="setChartRange('90d')">90天</button>
+            </div>
+          </div>
+
+          <div class="chart-rank-wrap hidden" id="chartRankWrap">
+            <label class="chart-rank-label" id="chartRankLabel" for="chartRankSelect">等級篩選</label>
+            <select class="chart-rank-select" id="chartRankSelect" onchange="setChartRank(this.value)"></select>
+          </div>
+
+          <div id="chartNoData" class="empty-msg hidden">此區間尚無成交紀錄（可切換 90天 / 48小時 或不同等級查看）</div>
+
+          <div id="chartsWrapper">
+            <div class="price-chart-box">
+              <canvas id="priceCanvas"></canvas>
+            </div>
+            <div class="vol-label-right">數量</div>
+            <div class="vol-chart-box">
+              <canvas id="volCanvas"></canvas>
+            </div>
+
+            <div class="chart-legend-bar">
+              <label class="legend-toggle">
+                <span class="legend-swatch" style="background:#5294ff;"></span>
+                <span>中價</span>
+                <input type="checkbox" id="chkMedian" checked onchange="renderCharts()" />
+              </label>
+              <label class="legend-toggle">
+                <span class="legend-swatch" style="background:#9aa5b1;"></span>
+                <span>簡易移動平均</span>
+                <input type="checkbox" id="chkSma" checked onchange="renderCharts()" />
+              </label>
+              <label class="legend-toggle">
+                <span class="legend-swatch band"></span>
+                <span>唐奇安通道</span>
+                <input type="checkbox" id="chkDonch" checked onchange="renderCharts()" />
+              </label>
+              <label class="legend-toggle">
+                <span class="legend-swatch" style="background:#e05d6f;"></span>
+                <span>平均價格</span>
+                <input type="checkbox" id="chkAvg" onchange="renderCharts()" />
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 視圖 2：分類排行榜 ==================== -->
+    <div id="rankingView" class="hidden">
+      <div class="ranking-header">
+        <div>
+          <h2 class="ranking-title" id="rankingTitle">賦能排行榜</h2>
+          <p class="ranking-sub" id="statusText">載入中...</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="control-group">
+          <label for="timeRange">統計區間</label>
+          <select id="timeRange">
+            <option value="48h" selected>48 小時均價</option>
+            <option value="90d">90 天均價</option>
+          </select>
+        </div>
+
+        <div class="control-group hidden" id="rarityGroup">
+          <label id="rarityLabel" for="rarityFilter">稀有度</label>
+          <select id="rarityFilter">
+            <option value="all" selected>全部稀有度</option>
+            <option value="legendary">傳奇 (Legendary)</option>
+            <option value="rare">稀有 (Rare)</option>
+            <option value="uncommon">罕見 (Uncommon)</option>
+            <option value="common">普通 (Common)</option>
+          </select>
+        </div>
+
+        <div class="control-group hidden" id="eraGroup">
+          <label for="eraFilter">遺物紀元</label>
+          <select id="eraFilter">
+            <option value="all" selected>全部紀元</option>
+            <option value="lith">古紀 (Lith)</option>
+            <option value="meso">前紀 (Meso)</option>
+            <option value="neo">中紀 (Neo)</option>
+            <option value="axi">後紀 (Axi)</option>
+            <option value="requiem">安魂 (Requiem)</option>
+            <option value="vanguard">先鋒 (Vanguard)</option>
+          </select>
+        </div>
+
+        <div class="control-group" id="rankModeGroup">
+          <label id="rankModeLabel" for="rankMode">價格等級基準</label>
+          <select id="rankMode">
+            <option value="max" selected>滿級均價 (Max Rank)</option>
+            <option value="r0">0 級均價 (Rank 0)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="sortBy">排序方式</label>
+          <select id="sortBy"></select>
+        </div>
+
+        <div class="control-group">
+          <label for="sanityFilter">異常價／防洗錢過濾</label>
+          <select id="sanityFilter">
+            <option value="hide" selected>智慧防洗錢（隱藏異常）</option>
+            <option value="warn">顯示全部（標記異常警告）</option>
+            <option value="only_suspect">只看被攔截的異常品</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label id="minVolLabel" for="minVol">最低成交量過濾</label>
+          <select id="minVol">
+            <option value="0" selected>不限制</option>
+            <option value="3">成交 ≥ 3 筆</option>
+            <option value="10">成交 ≥ 10 筆</option>
+            <option value="30">成交 ≥ 30 筆</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="tableSearchInput">本分類內篩選</label>
+          <input type="text" id="tableSearchInput" class="filter-input" placeholder="過濾中英文名稱..." />
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="text-align:center;">排名</th>
+              <th>物品名稱</th>
+              <th id="compareColHeader" class="hidden">比價</th>
+              <th id="priceColHeader">滿級 48h 均價</th>
+              <th id="volColHeader">48h 成交量</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+
+      <div class="pagination hidden" id="paginationBar">
+        <button class="page-btn" id="prevPageBtn" onclick="changePage(-1)">← 上一頁</button>
+        <span class="page-info" id="pageInfo">第 1 / 1 頁</span>
+        <button class="page-btn" id="nextPageBtn" onclick="changePage(1)">下一頁 →</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script>
+    const CATEGORY_NAMES = {
+      arcane: "賦能",
+      warframe: "Prime 戰甲",
+      weapon: "Prime 武器",
+      companion: "Prime 同伴",
+      prime_part: "Prime 散件",
+      mod: "Mod",
+      relic: "遺物",
+      weapon_other: "一般武器",
+      misc: "其他雜項",
+      all: "全站物品"
+    };
+
+    const PRIME_COMPARE_CATS = new Set(["warframe", "weapon", "companion", "prime_part"]);
+    const NO_RANK_CATS = new Set(["warframe", "weapon", "companion", "prime_part"]);
+
+    const RARITY_LABELS = {
+      common: "普通",
+      uncommon: "罕見",
+      rare: "稀有",
+      legendary: "傳奇"
+    };
+
+    const ERA_LABELS = {
+      lith: "古紀",
+      meso: "前紀",
+      neo: "中紀",
+      axi: "後紀",
+      requiem: "安魂",
+      vanguard: "先鋒",
+      other: "其他"
+    };
+
+    const RELIC_TIER_INFO = [
+      { key: "r0", label: "完整 (Intact)" },
+      { key: "exc", label: "優良 (Exceptional)" },
+      { key: "flaw", label: "無瑕 (Flawless)" },
+      { key: "max", label: "光輝 (Radiant)" }
+    ];
+
+    const PAGE_SIZE = 50;
+    let currentCategory = "arcane";
+    let currentPage = 1;
+    let totalPages = 1;
+    let activeItem = null;
+    let chartRange = "90d";
+    let chartRank = "max";
+    let priceChart = null;
+    let volChart = null;
+
+    // 預先算好的統計與比價快取（分 48h 與 90d）
+    let compareCache = { "48h": new Map(), "90d": new Map() };
+    let expandedRows = new Set();
+
+    const homeViewEl = document.getElementById("homeView");
+    const rankingViewEl = document.getElementById("rankingView");
+    const heroSearchInput = document.getElementById("heroSearchInput");
+    const clearHeroSearch = document.getElementById("clearHeroSearch");
+    const searchDropdown = document.getElementById("searchDropdown");
+    const detailPanel = document.getElementById("detailPanel");
+    const backToRankBtn = document.getElementById("backToRankBtn");
+
+    const timeRangeEl = document.getElementById("timeRange");
+    const rarityGroupEl = document.getElementById("rarityGroup");
+    const rarityLabelEl = document.getElementById("rarityLabel");
+    const rarityFilterEl = document.getElementById("rarityFilter");
+    const eraGroupEl = document.getElementById("eraGroup");
+    const eraFilterEl = document.getElementById("eraFilter");
+    const rankModeGroupEl = document.getElementById("rankModeGroup");
+    const rankModeLabelEl = document.getElementById("rankModeLabel");
+    const rankModeEl = document.getElementById("rankMode");
+    const sortByEl = document.getElementById("sortBy");
+    const sanityFilterEl = document.getElementById("sanityFilter");
+    const minVolEl = document.getElementById("minVol");
+    const tableSearchInputEl = document.getElementById("tableSearchInput");
+    const compareColHeaderEl = document.getElementById("compareColHeader");
+    const tableBodyEl = document.getElementById("tableBody");
+    const paginationBarEl = document.getElementById("paginationBar");
+
+    function init() {
+      if (!window.WF_DATA || !Array.isArray(window.WF_DATA.items)) {
+        document.getElementById("heroSub").textContent = "找不到 data.js，請先執行 fetch_data.py！";
+        return;
+      }
+
+      preprocessAllItems(window.WF_DATA.items);
+      buildCompareCaches(window.WF_DATA.items);
+
+      const count = window.WF_DATA.items.length;
+      document.getElementById("updatedAt").textContent = `收錄 ${count} 件 ｜ ${window.WF_DATA.updated_at.slice(5, 16)}`;
+
+      updateSortOptions(currentCategory);
+
+      heroSearchInput.addEventListener("input", handleHeroSearch);
+      heroSearchInput.addEventListener("focus", handleHeroSearch);
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest(".search-box-wrap")) {
+          searchDropdown.classList.add("hidden");
+        }
+      });
+
+      clearHeroSearch.addEventListener("click", () => {
+        heroSearchInput.value = "";
+        clearHeroSearch.classList.add("hidden");
+        searchDropdown.classList.add("hidden");
+        detailPanel.classList.add("hidden");
+        heroSearchInput.focus();
+      });
+
+      const resetAndRender = () => { currentPage = 1; expandedRows.clear(); renderTable(); };
+      timeRangeEl.addEventListener("change", resetAndRender);
+      rarityFilterEl.addEventListener("change", resetAndRender);
+      eraFilterEl.addEventListener("change", resetAndRender);
+      rankModeEl.addEventListener("change", resetAndRender);
+      sortByEl.addEventListener("change", resetAndRender);
+      sanityFilterEl.addEventListener("change", resetAndRender);
+      minVolEl.addEventListener("change", resetAndRender);
+      tableSearchInputEl.addEventListener("input", resetAndRender);
+    }
+
+    function calcSeriesSummary(series) {
+      if (!Array.isArray(series) || series.length === 0) {
+        return { avg: 0, vol: 0, days: 0, minMed: 0, maxMed: 0 };
+      }
+      let totalVol = 0;
+      let weightedSum = 0;
+      let days = 0;
+      let minMed = Infinity;
+      let maxMed = 0;
+
+      for (const p of series) {
+        const med = p[1];
+        const avg = p[2];
+        const vol = p[6] || 0;
+        if (vol > 0) {
+          days += 1;
+          totalVol += vol;
+          if (typeof avg === "number") weightedSum += avg * vol;
+          if (typeof med === "number" && med > 0) {
+            if (med < minMed) minMed = med;
+            if (med > maxMed) maxMed = med;
+          }
+        }
+      }
+      return {
+        avg: totalVol > 0 ? Math.round((weightedSum / totalVol) * 10) / 10 : 0,
+        vol: totalVol,
+        days,
+        minMed: minMed === Infinity ? 0 : minMed,
+        maxMed
+      };
+    }
+
+    function inferRelicEra(item) {
+      if (item.relic_era) return item.relic_era;
+      const slug = item.slug || "";
+      for (const era of ["lith", "meso", "neo", "axi", "requiem", "vanguard"]) {
+        if (slug.startsWith(era + "_")) return era;
+      }
+      return "other";
+    }
+
+    function preprocessAllItems(items) {
+      for (const it of items) {
+        if (it.category === "relic") {
+          it.relic_era = inferRelicEra(it);
+        }
+
+        const h48 = (it.history && it.history["48h"]) || {};
+        const h90 = (it.history && it.history["90d"]) || {};
+
+        const s48Max = calcSeriesSummary(h48.max);
+        const s48R0 = calcSeriesSummary(h48.r0 || h48.max);
+        const s90Max = calcSeriesSummary(h90.max);
+        const s90R0 = calcSeriesSummary(h90.r0 || h90.max);
+
+        it._stats = {
+          "48h": {
+            max: { avg: it.price_max ?? s48Max.avg, vol: it.vol_max ?? s48Max.vol, days: s48Max.days },
+            r0: { avg: it.price_r0 ?? s48R0.avg, vol: it.vol_r0 ?? s48R0.vol, days: s48R0.days },
+          },
+          "90d": {
+            max: s90Max,
+            r0: s90R0,
+          }
+        };
+
+        if (it.has_subtype) {
+          it._stats["48h"].exc = calcSeriesSummary(h48.exc);
+          it._stats["48h"].flaw = calcSeriesSummary(h48.flaw);
+          it._stats["90d"].exc = calcSeriesSummary(h90.exc);
+          it._stats["90d"].flaw = calcSeriesSummary(h90.flaw);
+        }
+      }
+    }
+
+    function getMetric(item, range, mode) {
+      const m = (mode === "r0" && (item.has_rank || item.has_subtype)) ? "r0" : "max";
+      return item._stats[range][m];
+    }
+
+    /**
+     * 智慧防洗錢／異常價格偵測
+     * 回傳 { suspect: boolean, reason: string }
+     */
+    function evaluatePriceSanity(item, mode, range) {
+      const m = (mode === "r0" && (item.has_rank || item.has_subtype)) ? "r0" : "max";
+      const cur = item._stats[range][m];
+      const s48 = item._stats["48h"][m];
+      const s90 = item._stats["90d"][m];
+
+      const pCur = cur.avg;
+      const vCur = cur.vol;
+      if (pCur <= 0 || vCur <= 0) return { suspect: false, reason: "" };
+
+      // 規則 1：48h 低量暴漲，遠超 90 天常態行情
+      if (range === "48h" && s48.vol <= 6 && s90.avg > 0 && s90.days >= 3) {
+        const ratio = s48.avg / s90.avg;
+        if (ratio >= 2.2 && (s48.avg - s90.avg) >= 60) {
+          return {
+            suspect: true,
+            reason: `48h 均價為 90 天均價 (${s90.avg}p) 的 ${ratio.toFixed(1)} 倍，疑似異常拉抬`
+          };
+        }
+      }
+
+      // 規則 2：超高價 (>= 400p) 但整個 90 天市場極冷門（如絕版禮包卡洗錢）
+      if (pCur >= 400 && (s90.vol < 20 || s90.days < 10)) {
+        return {
+          suspect: true,
+          reason: `高價 (${pCur}p) 但 90 天僅成交 ${s90.vol} 筆（${s90.days} 天），疑似洗錢/無流動`
+        };
+      }
+
+      // 規則 3：中高價 (>= 150p) 且 90 天總流動性極低
+      if (pCur >= 150 && (s90.vol < 10 || s90.days < 5)) {
+        return {
+          suspect: true,
+          reason: `90 天僅成交 ${s90.vol} 筆（${s90.days} 天），價格缺乏市場支撐`
+        };
+      }
+
+      // 規則 4：極度冷門死貨標價（90 天僅 1~3 天有交易、總量 <= 5 筆且 >= 50p）
+      if (pCur >= 50 && s90.vol <= 5 && s90.days <= 3) {
+        return {
+          suspect: true,
+          reason: `90 天僅 ${s90.days} 天有成交（共 ${s90.vol} 筆），流動性過低`
+        };
+      }
+
+      // 規則 5：低流動且 90 天內出現 4 倍以上極端波動
+      if (pCur >= 150 && s90.vol <= 15 && s90.minMed > 0 && (s90.maxMed / s90.minMed) >= 4) {
+        return {
+          suspect: true,
+          reason: `低流動且 90 天價差波動達 ${(s90.maxMed / s90.minMed).toFixed(1)} 倍`
+        };
+      }
+
+      return { suspect: false, reason: "" };
+    }
+
+    function rarityBadgeHtml(rarity) {
+      if (!rarity || !RARITY_LABELS[rarity]) return "";
+      return `<span class="rarity-badge rarity-${rarity}">${RARITY_LABELS[rarity]}</span>`;
+    }
+
+    function eraBadgeHtml(era) {
+      if (!era || !ERA_LABELS[era]) return "";
+      return `<span class="era-badge era-${era}">${ERA_LABELS[era]}</span>`;
+    }
+
+    function inferSetSlug(item) {
+      if (["warframe", "weapon", "companion"].includes(item.category) && item.slug.endsWith("_set")) {
+        return item.slug;
+      }
+      if (item.category === "prime_part") {
+        if (item.set_slug) return item.set_slug;
+        if (item.slug.startsWith("kavasa_prime_")) return "kavasa_prime_kubrow_collar_set";
+        if (item.slug.includes("_prime_")) return item.slug.split("_prime_")[0] + "_prime_set";
+      }
+      return "";
+    }
+
+    function buildCompareCaches(items) {
+      ["48h", "90d"].forEach(range => {
+        const setMap = new Map();
+        const partsBySet = new Map();
+
+        items.forEach(it => {
+          if (["warframe", "weapon", "companion"].includes(it.category) && it.slug.endsWith("_set")) {
+            setMap.set(it.slug, it);
+            partsBySet.set(it.slug, []);
+          }
+        });
+
+        items.forEach(it => {
+          if (it.category !== "prime_part") return;
+          const targetSet = inferSetSlug(it);
+          if (targetSet && partsBySet.has(targetSet)) {
+            partsBySet.get(targetSet).push(it);
+          }
+        });
+
+        const cache = new Map();
+        setMap.forEach((setItem, setSlug) => {
+          const parts = partsBySet.get(setSlug) || [];
+          if (parts.length === 0) return;
+
+          parts.sort((a, b) => a.slug.localeCompare(b.slug));
+
+          let partsTotal = 0;
+          let missingPriceCount = 0;
+          let totalUnits = 0;
+
+          parts.forEach(p => {
+            const qty = p.qty_in_set || 1;
+            const pPrice = getMetric(p, range, "max").avg;
+            totalUnits += qty;
+            if (pPrice > 0) {
+              partsTotal += pPrice * qty;
+            } else {
+              missingPriceCount += 1;
+            }
+          });
+
+          partsTotal = Math.round(partsTotal * 10) / 10;
+          const setMetric = getMetric(setItem, range, "max");
+          const setPrice = setMetric.avg;
+          const hasCompletePrice = setPrice > 0 && missingPriceCount === 0;
+          const diff = hasCompletePrice ? Math.round((setPrice - partsTotal) * 10) / 10 : 0;
+
+          cache.set(setSlug, {
+            setItem,
+            parts,
+            totalUnits,
+            setPrice,
+            setVol: setMetric.vol,
+            partsTotal,
+            missingPriceCount,
+            hasCompletePrice,
+            diff
+          });
+        });
+
+        compareCache[range] = cache;
+      });
+    }
+
+    function getPrimeCompare(item, range) {
+      const setSlug = inferSetSlug(item);
+      return setSlug ? compareCache[range].get(setSlug) || null : null;
+    }
+
+    function getModSpread(item, range) {
+      if (!item.has_rank) return null;
+      const r0 = item._stats[range].r0;
+      const mx = item._stats[range].max;
+      const complete = r0.avg > 0 && mx.avg > 0;
+      const diff = complete ? Math.round((mx.avg - r0.avg) * 10) / 10 : 0;
+      return { r0Price: r0.avg, r0Vol: r0.vol, maxPrice: mx.avg, maxVol: mx.vol, complete, diff };
+    }
+
+    function getRelicSpread(item, range) {
+      if (!item.has_subtype) return null;
+      const intact = item._stats[range].r0;
+      const rad = item._stats[range].max;
+      const complete = intact.avg > 0 && rad.avg > 0;
+      const diff = complete ? Math.round((rad.avg - intact.avg) * 10) / 10 : 0;
+      return { intactPrice: intact.avg, intactVol: intact.vol, radPrice: rad.avg, radVol: rad.vol, complete, diff };
+    }
+
+    function buildPrimeVerdictBadge(cmp) {
+      if (!cmp) return "";
+      if (!cmp.hasCompletePrice) return `<span class="verdict-warn">缺價 (${cmp.missingPriceCount} 件無成交)</span>`;
+      if (cmp.diff > 0) return `<span class="verdict-parts">分開收省 ${cmp.diff}p</span>`;
+      if (cmp.diff < 0) return `<span class="verdict-set">買整套省 ${Math.abs(cmp.diff)}p</span>`;
+      return `<span class="verdict-warn">散件與整套同價</span>`;
+    }
+
+    function updateRankModeDropdown(cat) {
+      if (cat === "relic") {
+        rankModeGroupEl.classList.remove("hidden");
+        rankModeLabelEl.textContent = "遺物精煉基準";
+        rankModeEl.innerHTML = `
+          <option value="r0" selected>完整均價 (Intact)</option>
+          <option value="max">光輝均價 (Radiant)</option>
+        `;
+      } else if (NO_RANK_CATS.has(cat)) {
+        rankModeGroupEl.classList.add("hidden");
+        rankModeEl.innerHTML = `<option value="max" selected>均價</option>`;
+      } else {
+        rankModeGroupEl.classList.remove("hidden");
+        rankModeLabelEl.textContent = "價格等級基準";
+        rankModeEl.innerHTML = `
+          <option value="max" selected>滿級均價 (Max Rank)</option>
+          <option value="r0">0 級均價 (Rank 0)</option>
+        `;
+      }
+    }
+
+    function updateSortOptions(cat) {
+      const prev = sortByEl.value;
+      const options = [
+        { val: "price_desc", text: "價格：由高到低" },
+        { val: "price_asc", text: "價格：由低到高" },
+        { val: "vol_desc", text: "成交量：由高到低" },
+        { val: "name_asc", text: "名稱：A → Z（同系列集中）" },
+        { val: "name_desc", text: "名稱：Z → A" },
+      ];
+      if (PRIME_COMPARE_CATS.has(cat)) {
+        options.push(
+          { val: "save_parts_desc", text: "比價：分開收省最多" },
+          { val: "save_set_desc", text: "比價：買整套省最多" }
+        );
+      } else if (cat === "mod") {
+        options.push({ val: "upgrade_diff_desc", text: "價差：升滿賺最多 (滿等-0等)" });
+      } else if (cat === "relic") {
+        options.push({ val: "refine_diff_desc", text: "價差：精煉賺最多 (光輝-完整)" });
+      }
+
+      sortByEl.innerHTML = options.map(o => `<option value="${o.val}">${o.text}</option>`).join("");
+      sortByEl.value = options.some(o => o.val === prev) ? prev : "price_desc";
+    }
+
+    function setActiveNav(navKey) {
+      document.querySelectorAll(".nav-link").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.nav === navKey);
+      });
+    }
+
+    function openHome() {
+      backToRankBtn.classList.add("hidden");
+      setActiveNav("home");
+      homeViewEl.classList.remove("hidden");
+      rankingViewEl.classList.add("hidden");
+      window.scrollTo({ top: 0 });
+    }
+
+    function openCategory(cat) {
+      currentCategory = cat;
+      currentPage = 1;
+      expandedRows.clear();
+      setActiveNav(cat);
+      homeViewEl.classList.add("hidden");
+      rankingViewEl.classList.remove("hidden");
+      tableSearchInputEl.value = "";
+      rarityFilterEl.value = "all";
+      eraFilterEl.value = "all";
+
+      const showRarity = (cat === "arcane" || cat === "mod");
+      rarityGroupEl.classList.toggle("hidden", !showRarity);
+      if (showRarity) {
+        rarityLabelEl.textContent = cat === "arcane" ? "賦能稀有度" : "Mod 稀有度";
+      }
+      eraGroupEl.classList.toggle("hidden", cat !== "relic");
+
+      updateRankModeDropdown(cat);
+      updateSortOptions(cat);
+      document.getElementById("rankingTitle").textContent = `${CATEGORY_NAMES[cat]}排行榜`;
+      renderTable();
+      window.scrollTo({ top: 0 });
+    }
+
+    function returnToRanking() {
+      setActiveNav(currentCategory);
+      homeViewEl.classList.add("hidden");
+      rankingViewEl.classList.remove("hidden");
+    }
+
+    function changePage(delta) {
+      const next = currentPage + delta;
+      if (next < 1 || next > totalPages) return;
+      currentPage = next;
+      expandedRows.clear();
+      renderTable();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function toggleRowBreakdown(slug) {
+      if (expandedRows.has(slug)) expandedRows.delete(slug);
+      else expandedRows.add(slug);
+      renderTable();
+    }
+
+    function handleHeroSearch() {
+      const kw = heroSearchInput.value.trim().toLowerCase();
+      clearHeroSearch.classList.toggle("hidden", kw.length === 0);
+
+      if (!kw) {
+        searchDropdown.classList.add("hidden");
+        return;
+      }
+
+      const matches = window.WF_DATA.items.filter(it =>
+        (it.name || "").toLowerCase().includes(kw) ||
+        (it.slug || "").toLowerCase().includes(kw)
+      ).slice(0, 12);
+
+      if (matches.length === 0) {
+        searchDropdown.innerHTML = `<div style="padding:14px 16px; color:var(--muted); font-size:0.9rem;">找不到符合「${heroSearchInput.value}」的物品</div>`;
+      } else {
+        searchDropdown.innerHTML = matches.map(it => {
+          const dispMode = it.has_subtype ? "r0" : "max";
+          const m48 = getMetric(it, "48h", dispMode);
+          const extraTag = (it.category === "arcane" || it.category === "mod")
+            ? rarityBadgeHtml(it.rarity)
+            : (it.category === "relic" ? eraBadgeHtml(it.relic_era) : "");
+          return `
+            <div class="dropdown-item" onclick="showItemDetail('${it.slug}', false)">
+              <div class="dropdown-left">
+                <img class="dropdown-thumb" src="${it.thumb}" alt="" onerror="this.style.visibility='hidden'" />
+                <div>
+                  <div style="font-weight:600; font-size:0.94rem;">
+                    ${it.name}
+                    <span class="cat-tag">${CATEGORY_NAMES[it.category] || it.category}</span>
+                    ${extraTag}
+                  </div>
+                  <div style="font-size:0.76rem; color:var(--muted);">${it.slug}</div>
+                </div>
+              </div>
+              <div style="text-align:right;">
+                <div style="color:var(--gold); font-weight:700;">${m48.avg} p</div>
+                <div style="font-size:0.74rem; color:var(--muted);">48h 量: ${m48.vol}</div>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      searchDropdown.classList.remove("hidden");
+    }
+
+    function showItemDetail(slug, fromRanking) {
+      const item = window.WF_DATA.items.find(it => it.slug === slug);
+      if (!item) return;
+
+      activeItem = item;
+      backToRankBtn.classList.toggle("hidden", !fromRanking);
+
+      homeViewEl.classList.remove("hidden");
+      rankingViewEl.classList.add("hidden");
+      if (!fromRanking) setActiveNav("home");
+
+      heroSearchInput.value = item.name;
+      clearHeroSearch.classList.remove("hidden");
+      searchDropdown.classList.add("hidden");
+
+      const thumbEl = document.getElementById("detailThumb");
+      thumbEl.src = item.thumb;
+      thumbEl.style.visibility = item.thumb ? "visible" : "hidden";
+
+      const badge = (item.category === "arcane" || item.category === "mod")
+        ? rarityBadgeHtml(item.rarity)
+        : (item.category === "relic" ? eraBadgeHtml(item.relic_era) : "");
+      document.getElementById("detailName").innerHTML = `${item.name} ${badge}`;
+
+      const itemUpd = item.updated_at ? ` ｜ 更新於 ${item.updated_at.slice(5, 16)}` : "";
+      document.getElementById("detailMeta").textContent =
+        `${CATEGORY_NAMES[item.category] || item.category} ｜ ${item.slug}${itemUpd}`;
+      document.getElementById("detailWfmLink").href = item.url;
+
+      const summaryEl = document.getElementById("detailSummary");
+      const curRange = fromRanking ? timeRangeEl.value : "48h";
+      const rangeText = curRange === "90d" ? "90天" : "48h";
+
+      if (item.has_subtype) {
+        const sp = getRelicSpread(item, curRange);
+        summaryEl.innerHTML = `
+          <div>完整 (${rangeText})<strong>${sp.intactPrice} 白金</strong><span class="vol-txt">(${sp.intactVol} 筆)</span></div>
+          <div>光輝 (${rangeText})<strong>${sp.radPrice} 白金</strong><span class="vol-txt">(${sp.radVol} 筆)</span></div>
+          ${sp.complete ? `<div>精煉價差：<span class="${sp.diff > 0 ? 'verdict-parts' : 'verdict-warn'}">${sp.diff > 0 ? '+' : ''}${sp.diff}p</span></div>` : ""}
+        `;
+      } else if (item.has_rank) {
+        const sp = getModSpread(item, curRange);
+        summaryEl.innerHTML = `
+          <div>滿級 R${item.max_rank} (${rangeText})<strong>${sp.maxPrice} 白金</strong><span class="vol-txt">(${sp.maxVol} 筆)</span></div>
+          <div>0 級 R0 (${rangeText})<strong>${sp.r0Price} 白金</strong><span class="vol-txt">(${sp.r0Vol} 筆)</span></div>
+          ${sp.complete ? `<div>升滿價差：<span class="${sp.diff > 0 ? 'verdict-parts' : 'verdict-warn'}">${sp.diff > 0 ? '+' : ''}${sp.diff}p</span></div>` : ""}
+        `;
+      } else {
+        const m = getMetric(item, curRange, "max");
+        const cmp = getPrimeCompare(item, curRange);
+        const cmpStrip = cmp
+          ? `<div>比價：${buildPrimeVerdictBadge(cmp)} <span style="color:var(--muted); font-size:0.8rem; margin-left:4px;">(整套 ${cmp.setPrice}p vs 散件和 ${cmp.partsTotal}p)</span></div>`
+          : "";
+        summaryEl.innerHTML = `
+          <div>${rangeText} 均價<strong>${m.avg} 白金</strong><span class="vol-txt">(${m.vol} 筆)</span></div>
+          ${cmpStrip}
+        `;
+      }
+
+      const rankWrap = document.getElementById("chartRankWrap");
+      const rankLabel = document.getElementById("chartRankLabel");
+      const rankSelect = document.getElementById("chartRankSelect");
+
+      if (item.has_subtype) {
+        rankWrap.classList.remove("hidden");
+        rankLabel.textContent = "遺物精煉等級";
+        rankSelect.innerHTML = `
+          <option value="r0">精煉: 完整 (Intact)</option>
+          <option value="exc">精煉: 優良 (Exceptional)</option>
+          <option value="flaw">精煉: 無瑕 (Flawless)</option>
+          <option value="max">精煉: 光輝 (Radiant)</option>
+        `;
+        chartRank = fromRanking ? rankModeEl.value : "r0";
+        rankSelect.value = chartRank;
+      } else if (item.has_rank) {
+        rankWrap.classList.remove("hidden");
+        rankLabel.textContent = "等級篩選";
+        rankSelect.innerHTML = `
+          <option value="max">等級: 滿等 (R${item.max_rank})</option>
+          <option value="r0">等級: 0</option>
+        `;
+        chartRank = fromRanking ? rankModeEl.value : "max";
+        rankSelect.value = chartRank;
+      } else {
+        rankWrap.classList.add("hidden");
+        chartRank = "max";
+      }
+
+      detailPanel.classList.remove("hidden");
+      renderCharts();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function setChartRange(range) {
+      chartRange = range;
+      document.getElementById("tab48h").classList.toggle("active", range === "48h");
+      document.getElementById("tab90d").classList.toggle("active", range === "90d");
+      renderCharts();
+    }
+
+    function setChartRank(rank) {
+      chartRank = rank;
+      renderCharts();
+    }
+
+    function renderCharts() {
+      if (!activeItem) return;
+
+      const hist = activeItem.history && activeItem.history[chartRange];
+      const series = hist ? (hist[chartRank] || []) : [];
+
+      const noDataEl = document.getElementById("chartNoData");
+      const wrapperEl = document.getElementById("chartsWrapper");
+
+      if (!series || series.length === 0) {
+        noDataEl.classList.remove("hidden");
+        wrapperEl.classList.add("hidden");
+        return;
+      }
+
+      noDataEl.classList.add("hidden");
+      wrapperEl.classList.remove("hidden");
+
+      const labels = series.map(p => p[0]);
+      const medians = series.map(p => p[1]);
+      const avgs = series.map(p => p[2]);
+      const smas = series.map(p => p[3]);
+      const dTops = series.map(p => p[4]);
+      const dBots = series.map(p => p[5]);
+      const vols = series.map(p => p[6]);
+
+      const showMedian = document.getElementById("chkMedian").checked;
+      const showSma = document.getElementById("chkSma").checked;
+      const showDonch = document.getElementById("chkDonch").checked;
+      const showAvg = document.getElementById("chkAvg").checked;
+
+      if (priceChart) priceChart.destroy();
+      if (volChart) volChart.destroy();
+
+      const datasets = [];
+
+      if (showDonch) {
+        datasets.push({
+          label: "唐奇安下軌",
+          data: dBots,
+          borderColor: "transparent",
+          backgroundColor: "transparent",
+          pointRadius: 0,
+          fill: false,
+          tension: 0.25,
+          spanGaps: true,
+        });
+        datasets.push({
+          label: "唐奇安通道",
+          data: dTops,
+          borderColor: "#36a39e",
+          borderWidth: 0,
+          backgroundColor: "rgba(54, 163, 158, 0.16)",
+          pointRadius: 0,
+          fill: "-1",
+          tension: 0.25,
+          spanGaps: true,
+        });
+      }
+
+      if (showSma) {
+        datasets.push({
+          label: "簡易移動平均",
+          data: smas,
+          borderColor: "#9aa5b1",
+          backgroundColor: "#9aa5b1",
+          borderWidth: 1.6,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          tension: 0.35,
+          spanGaps: true,
+        });
+      }
+
+      if (showAvg) {
+        datasets.push({
+          label: "平均價格",
+          data: avgs,
+          borderColor: "#e05d6f",
+          backgroundColor: "#e05d6f",
+          borderWidth: 1.8,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          tension: 0.2,
+          spanGaps: true,
+        });
+      }
+
+      if (showMedian) {
+        datasets.push({
+          label: "中價",
+          data: medians,
+          borderColor: "#5294ff",
+          backgroundColor: "#5294ff",
+          borderWidth: 2,
+          pointRadius: 0,
+          pointHoverRadius: 5,
+          tension: 0.15,
+          spanGaps: true,
+        });
+      }
+
+      priceChart = new Chart(document.getElementById("priceCanvas"), {
+        type: "line",
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: "#1b2329",
+              borderColor: "#2e3b44",
+              borderWidth: 1,
+              multiKeyBackground: "#1b2329",
+              boxPadding: 6,
+              filter: (item) => item.dataset.label !== "唐奇安下軌",
+              callbacks: {
+                labelColor: (ctx) => {
+                  const lbl = ctx.dataset.label;
+                  if (lbl === "中價") return { borderColor: "#5294ff", backgroundColor: "#5294ff", borderRadius: 2 };
+                  if (lbl === "簡易移動平均") return { borderColor: "#9aa5b1", backgroundColor: "#9aa5b1", borderRadius: 2 };
+                  if (lbl === "平均價格") return { borderColor: "#e05d6f", backgroundColor: "#e05d6f", borderRadius: 2 };
+                  if (lbl === "唐奇安通道") return { borderColor: "#36a39e", backgroundColor: "rgba(54, 163, 158, 0.65)", borderRadius: 2 };
+                  return { borderColor: "#36a39e", backgroundColor: "#36a39e", borderRadius: 2 };
+                },
+                label: (ctx) => {
+                  if (ctx.dataset.label === "唐奇安通道") {
+                    const top = dTops[ctx.dataIndex];
+                    const bot = dBots[ctx.dataIndex];
+                    return `唐奇安通道: ${bot ?? "-"} ~ ${top ?? "-"} 白金`;
+                  }
+                  return `${ctx.dataset.label}: ${ctx.parsed.y} 白金`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: { display: false },
+            y: {
+              grid: { color: "rgba(255,255,255,0.05)", borderDash: [3, 3] },
+              ticks: { color: "#7f8d99", font: { size: 11 } }
+            }
+          }
+        }
+      });
+
+      volChart = new Chart(document.getElementById("volCanvas"), {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            label: "成交數量",
+            data: vols,
+            backgroundColor: "rgba(54, 163, 158, 0.6)",
+            hoverBackgroundColor: "#36a39e",
+            borderRadius: 2,
+            maxBarThickness: 12,
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: "#1b2329",
+              borderColor: "#2e3b44",
+              borderWidth: 1,
+              multiKeyBackground: "#1b2329",
+              boxPadding: 6,
+              callbacks: {
+                labelColor: () => ({ borderColor: "#36a39e", backgroundColor: "#36a39e", borderRadius: 2 }),
+                label: (ctx) => `成交數量: ${ctx.parsed.y} 筆`
+              }
+            }
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: { color: "#7f8d99", font: { size: 11 }, maxTicksLimit: 12, maxRotation: 25 }
+            },
+            y: {
+              position: "right",
+              beginAtZero: true,
+              grid: { color: "rgba(255,255,255,0.05)" },
+              ticks: { color: "#7f8d99", font: { size: 11 }, precision: 0 }
+            }
+          }
+        }
+      });
+    }
+
+    function renderPrimeBreakdownRow(item, cmp, range, colCount) {
+      const s = cmp.setItem;
+      const rangeText = range === "90d" ? "90天" : "48h";
+      const partsHtml = cmp.parts.map(p => {
+        const qty = p.qty_in_set || 1;
+        const pm = getMetric(p, range, "max");
+        const subtotal = Math.round(pm.avg * qty * 10) / 10;
+        const isCurrent = p.slug === item.slug;
+        return `
+          <div class="part-mini-card ${isCurrent ? "current-part" : ""}">
+            <div>
+              <div style="font-size:0.86rem; font-weight:600;">
+                ${p.name}${qty > 1 ? `<span class="qty-tag">×${qty}</span>` : ""}
+              </div>
+              <div style="font-size:0.76rem; color:var(--muted);">
+                單價 ${pm.avg}p${qty > 1 ? `（小計 ${subtotal}p）` : ""} ｜ ${rangeText} 量 ${pm.vol}
+              </div>
+            </div>
+            <div style="display:flex; gap:5px;">
+              <button class="mini-btn" onclick="showItemDetail('${p.slug}', true)">圖表</button>
+              <a class="mini-btn" href="${p.url}" target="_blank" rel="noopener">WFM ↗</a>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <tr class="expand-row">
+          <td colspan="${colCount}">
+            <div class="breakdown-header">
+              <div>
+                <strong>${s.name}</strong>
+                <span style="color:var(--muted); margin-left:8px;">
+                  ${rangeText} 整套 <span style="color:var(--gold); font-weight:700;">${cmp.setPrice}p</span>
+                  （量 ${cmp.setVol}） vs 散件共 ${cmp.totalUnits} 件加總
+                  <span style="color:var(--green); font-weight:700;">${cmp.partsTotal}p</span>
+                </span>
+              </div>
+              <div style="display:flex; gap:6px; align-items:center;">
+                <button class="mini-btn" onclick="showItemDetail('${s.slug}', true)">看整套圖表</button>
+                <a class="mini-btn" href="${s.url}" target="_blank" rel="noopener">整套 WFM ↗</a>
+              </div>
+            </div>
+            <div class="parts-breakdown">${partsHtml}</div>
+          </td>
+        </tr>
+      `;
+    }
+
+    function renderRelicBreakdownRow(item, range, colCount) {
+      const rangeText = range === "90d" ? "90天" : "48h";
+      const cardsHtml = RELIC_TIER_INFO.map(tier => {
+        const m = item._stats[range][tier.key] || { avg: 0, vol: 0 };
+        const isCurrent = rankModeEl.value === tier.key;
+        return `
+          <div class="part-mini-card ${isCurrent ? "current-part" : ""}">
+            <div>
+              <div style="font-size:0.88rem; font-weight:600;">${tier.label}</div>
+              <div style="font-size:0.78rem; color:var(--muted);">
+                ${rangeText} 均價 <strong style="color:var(--gold);">${m.avg > 0 ? m.avg + "p" : "無成交"}</strong> ｜ 量 ${m.vol} 筆
+              </div>
+            </div>
+            <button class="mini-btn" onclick="openRelicChartTier('${item.slug}', '${tier.key}')">看圖表</button>
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <tr class="expand-row">
+          <td colspan="${colCount}">
+            <div class="breakdown-header">
+              <div><strong>${item.name} — 四階精煉行情對照（${rangeText}）</strong></div>
+              <a class="mini-btn" href="${item.url}" target="_blank" rel="noopener">前往 WFM ↗</a>
+            </div>
+            <div class="parts-breakdown">${cardsHtml}</div>
+          </td>
+        </tr>
+      `;
+    }
+
+    function openRelicChartTier(slug, tierKey) {
+      showItemDetail(slug, true);
+      chartRank = tierKey;
+      document.getElementById("chartRankSelect").value = tierKey;
+      renderCharts();
+    }
+
+    function renderTable() {
+      const items = window.WF_DATA.items;
+      const range = timeRangeEl.value; // "48h" | "90d"
+      const rangeText = range === "90d" ? "90天" : "48h";
+      const mode = rankModeEl.value;
+      const sortBy = sortByEl.value;
+      const sanityMode = sanityFilterEl.value; // "hide" | "warn" | "only_suspect"
+      const minVol = Number(minVolEl.value);
+      const rarity = (currentCategory === "arcane" || currentCategory === "mod") ? rarityFilterEl.value : "all";
+      const era = currentCategory === "relic" ? eraFilterEl.value : "all";
+      const keyword = tableSearchInputEl.value.trim().toLowerCase();
+
+      const isPrimeCat = PRIME_COMPARE_CATS.has(currentCategory);
+      const isModCat = currentCategory === "mod";
+      const isRelicCat = currentCategory === "relic";
+      const showCompareCol = isPrimeCat || isModCat || isRelicCat;
+      const colCount = showCompareCol ? 6 : 5;
+
+      compareColHeaderEl.classList.toggle("hidden", !showCompareCol);
+      if (isPrimeCat) compareColHeaderEl.textContent = "散件 vs 整套比價";
+      else if (isModCat) compareColHeaderEl.textContent = "0等 vs 滿等價差";
+      else if (isRelicCat) compareColHeaderEl.textContent = "完整 vs 光輝價差";
+
+      // 更新價格與成交量表頭文字
+      if (isRelicCat) {
+        document.getElementById("priceColHeader").textContent =
+          (mode === "max" ? "光輝 " : "完整 ") + rangeText + " 均價";
+      } else if (NO_RANK_CATS.has(currentCategory)) {
+        document.getElementById("priceColHeader").textContent = `${rangeText} 均價`;
+      } else {
+        document.getElementById("priceColHeader").textContent =
+          (mode === "max" ? "滿級 " : "0 級 ") + rangeText + " 均價";
+      }
+      document.getElementById("volColHeader").textContent = `${rangeText} 成交量`;
+
+      let blockedCount = 0;
+      let filtered = [];
+
+      for (const item of items) {
+        if (currentCategory !== "all" && item.category !== currentCategory) continue;
+        if (rarity !== "all" && item.rarity !== rarity) continue;
+        if (era !== "all" && item.relic_era !== era) continue;
+
+        const m = getMetric(item, range, mode);
+        if (m.vol < minVol) continue;
+
+        if (keyword) {
+          const matchName = (item.name || "").toLowerCase().includes(keyword);
+          const matchSlug = (item.slug || "").toLowerCase().includes(keyword);
+          if (!matchName && !matchSlug) continue;
+        }
+
+        const sanity = evaluatePriceSanity(item, mode, range);
+        if (sanity.suspect) blockedCount += 1;
+
+        if (sanityMode === "hide" && sanity.suspect) continue;
+        if (sanityMode === "only_suspect" && !sanity.suspect) continue;
+
+        filtered.push({ item, metric: m, sanity });
+      }
+
+      filtered.sort((a, b) => {
+        const pA = a.metric.avg, pB = b.metric.avg;
+        const vA = a.metric.vol, vB = b.metric.vol;
+
+        if (sortBy === "price_desc") return pB - pA;
+        if (sortBy === "price_asc") return pA - pB;
+        if (sortBy === "vol_desc") return vB - vA;
+        if (sortBy === "name_asc") return (a.item.slug || "").localeCompare(b.item.slug || "");
+        if (sortBy === "name_desc") return (b.item.slug || "").localeCompare(a.item.slug || "");
+
+        if (sortBy === "save_parts_desc" || sortBy === "save_set_desc") {
+          const cmpA = getPrimeCompare(a.item, range);
+          const cmpB = getPrimeCompare(b.item, range);
+          const okA = !!(cmpA && cmpA.hasCompletePrice);
+          const okB = !!(cmpB && cmpB.hasCompletePrice);
+          if (okA !== okB) return okA ? -1 : 1;
+          if (!okA) return pB - pA;
+          return sortBy === "save_parts_desc" ? (cmpB.diff - cmpA.diff) : (cmpA.diff - cmpB.diff);
+        }
+
+        if (sortBy === "upgrade_diff_desc") {
+          const spA = getModSpread(a.item, range);
+          const spB = getModSpread(b.item, range);
+          const okA = !!(spA && spA.complete);
+          const okB = !!(spB && spB.complete);
+          if (okA !== okB) return okA ? -1 : 1;
+          if (!okA) return pB - pA;
+          return spB.diff - spA.diff;
+        }
+
+        if (sortBy === "refine_diff_desc") {
+          const spA = getRelicSpread(a.item, range);
+          const spB = getRelicSpread(b.item, range);
+          const okA = !!(spA && spA.complete);
+          const okB = !!(spB && spB.complete);
+          if (okA !== okB) return okA ? -1 : 1;
+          if (!okA) return pB - pA;
+          return spB.diff - spA.diff;
+        }
+        return 0;
+      });
+
+      totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (currentPage > totalPages) currentPage = totalPages;
+
+      const startIdx = (currentPage - 1) * PAGE_SIZE;
+      const pageRows = filtered.slice(startIdx, startIdx + PAGE_SIZE);
+
+      const blockNote = (sanityMode === "hide" && blockedCount > 0)
+        ? ` ｜ 已自動攔截 ${blockedCount} 筆疑似洗錢/異常低量品`
+        : "";
+      document.getElementById("statusText").textContent =
+        `統計：${rangeText}均價 ｜ 共 ${filtered.length} 筆（第 ${filtered.length ? startIdx + 1 : 0}～${startIdx + pageRows.length} 筆）${blockNote}`;
+
+      if (pageRows.length === 0) {
+        tableBodyEl.innerHTML = `<tr><td colspan="${colCount}" class="empty-msg">沒有符合篩選條件的物品</td></tr>`;
+        paginationBarEl.classList.add("hidden");
+        return;
+      }
+
+      tableBodyEl.innerHTML = pageRows.map(({ item, metric, sanity }, idx) => {
+        const rank = startIdx + idx + 1;
+        const rankClass = (sortBy.startsWith("name") ? "" : (rank <= 3 ? `rank-${rank}` : ""));
+        const mainPrice = metric.avg;
+        const mainVol = metric.vol;
+
+        let subText = item.has_rank
+          ? `最高等級 R${item.max_rank}`
+          : (CATEGORY_NAMES[item.category] || "無等級");
+        if (item.category === "prime_part") {
+          const qtyNote = item.qty_in_set > 1 ? ` ｜ 整套需 ×${item.qty_in_set}` : "";
+          subText = `${item.slug}${qtyNote}`;
+        } else if (item.category === "relic") {
+          subText = item.slug;
+        }
+
+        let altLabel = "無等級區分";
+        if (item.has_subtype) {
+          const other = getMetric(item, range, mode === "max" ? "r0" : "max");
+          altLabel = mode === "max" ? `完整均價：${other.avg} p` : `光輝均價：${other.avg} p`;
+        } else if (item.has_rank) {
+          const other = getMetric(item, range, mode === "max" ? "r0" : "max");
+          altLabel = mode === "max" ? `R0 均價：${other.avg} p` : `滿級 (R${item.max_rank})：${other.avg} p`;
+        }
+
+        let compareTd = "";
+        let breakdownTr = "";
+
+        if (isPrimeCat) {
+          const cmp = getPrimeCompare(item, range);
+          const isOpen = expandedRows.has(item.slug);
+          if (cmp) {
+            compareTd = `
+              <td class="cmp-cell" onclick="event.stopPropagation()">
+                <div class="cmp-top">
+                  ${buildPrimeVerdictBadge(cmp)}
+                  <button class="detail-toggle-btn ${isOpen ? "open" : ""}" onclick="toggleRowBreakdown('${item.slug}')">
+                    明細 ${isOpen ? "▴" : "▾"}
+                  </button>
+                </div>
+                <div class="cmp-sub">整套 ${cmp.setPrice}p ｜ 散件和 ${cmp.partsTotal}p</div>
+              </td>
+            `;
+            if (isOpen) breakdownTr = renderPrimeBreakdownRow(item, cmp, range, colCount);
+          } else {
+            compareTd = `<td class="cmp-cell" style="color:var(--muted); font-size:0.82rem;">無對應套組</td>`;
+          }
+        } else if (isModCat) {
+          const sp = getModSpread(item, range);
+          if (!sp) {
+            compareTd = `<td class="cmp-cell" style="color:var(--muted); font-size:0.82rem;">無等級強化</td>`;
+          } else {
+            let badgeHtml = `<span class="verdict-warn">單邊無成交</span>`;
+            if (sp.complete) {
+              if (sp.diff > 0) badgeHtml = `<span class="verdict-parts">升滿 +${sp.diff}p</span>`;
+              else if (sp.diff < 0) badgeHtml = `<span class="verdict-set">滿等反低 ${Math.abs(sp.diff)}p</span>`;
+              else badgeHtml = `<span class="verdict-warn">0等與滿等同價</span>`;
+            }
+            compareTd = `
+              <td class="cmp-cell">
+                <div class="cmp-top">${badgeHtml}</div>
+                <div class="cmp-sub">0等 ${sp.r0Price}p ｜ 滿等(R${item.max_rank}) ${sp.maxPrice}p</div>
+              </td>
+            `;
+          }
+        } else if (isRelicCat) {
+          const sp = getRelicSpread(item, range);
+          const isOpen = expandedRows.has(item.slug);
+          if (!sp) {
+            compareTd = `<td class="cmp-cell" style="color:var(--muted); font-size:0.8rem;">請執行 python fetch_data.py --relics 啟用精煉對照</td>`;
+          } else {
+            let badgeHtml = `<span class="verdict-warn">單邊無成交</span>`;
+            if (sp.complete) {
+              if (sp.diff > 0) badgeHtml = `<span class="verdict-parts">精煉 +${sp.diff}p</span>`;
+              else if (sp.diff < 0) badgeHtml = `<span class="verdict-set">完整反高 ${Math.abs(sp.diff)}p</span>`;
+              else badgeHtml = `<span class="verdict-warn">完整與光輝同價</span>`;
+            }
+            compareTd = `
+              <td class="cmp-cell" onclick="event.stopPropagation()">
+                <div class="cmp-top">
+                  ${badgeHtml}
+                  <button class="detail-toggle-btn ${isOpen ? "open" : ""}" onclick="toggleRowBreakdown('${item.slug}')">
+                    明細 ${isOpen ? "▴" : "▾"}
+                  </button>
+                </div>
+                <div class="cmp-sub">完整 ${sp.intactPrice}p ｜ 光輝 ${sp.radPrice}p</div>
+              </td>
+            `;
+            if (isOpen) breakdownTr = renderRelicBreakdownRow(item, range, colCount);
+          }
+        }
+
+        const extraBadge = (item.category === "arcane" || item.category === "mod")
+          ? rarityBadgeHtml(item.rarity)
+          : (item.category === "relic" ? eraBadgeHtml(item.relic_era) : "");
+        const warnBadge = sanity.suspect
+          ? `<span class="suspect-badge" title="${sanity.reason}">⚠ 疑似異常</span>`
+          : "";
+        const warnNote = sanity.suspect
+          ? `<div class="item-warn-note">${sanity.reason}</div>`
+          : "";
+
+        return `
+          <tr class="clickable-row" onclick="showItemDetail('${item.slug}', true)">
+            <td class="rank-num ${rankClass}">#${rank}</td>
+            <td>
+              <div class="item-cell">
+                <img class="item-thumb" src="${item.thumb}" alt="" onerror="this.style.visibility='hidden'" />
+                <div>
+                  <div class="item-name">${item.name}${extraBadge}${warnBadge}</div>
+                  <div class="item-sub">${subText}</div>
+                  ${warnNote}
+                </div>
+              </div>
+            </td>
+            ${compareTd}
+            <td>
+              <div class="price-main">${mainPrice} 白金</div>
+              <div class="price-alt">${altLabel}</div>
+            </td>
+            <td>
+              <span class="vol-badge ${mainVol < 3 ? 'vol-low' : ''}">${mainVol} 筆</span>
+            </td>
+            <td onclick="event.stopPropagation()">
+              <a class="wfm-btn" href="${item.url}" target="_blank" rel="noopener">前往 WFM ↗</a>
+            </td>
+          </tr>
+          ${breakdownTr}
+        `;
+      }).join("");
+
+      if (totalPages > 1) {
+        paginationBarEl.classList.remove("hidden");
+        document.getElementById("pageInfo").textContent = `第 ${currentPage} / ${totalPages} 頁`;
+        document.getElementById("prevPageBtn").disabled = currentPage <= 1;
+        document.getElementById("nextPageBtn").disabled = currentPage >= totalPages;
+      } else {
+        paginationBarEl.classList.add("hidden");
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>
