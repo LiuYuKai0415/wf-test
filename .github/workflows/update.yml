@@ -1,0 +1,36 @@
+name: Update Warframe Market Prices
+
+on:
+  schedule:
+    # UTC 20:00 = 台灣時間每天凌晨 04:00 自動更新
+    - cron: "0 20 * * *"
+  # 支援在網頁手動按按鈕立刻更新
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-prices:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取得倉庫檔案
+        uses: actions/checkout@v4
+
+      - name: 設定 Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安裝 requests 套件
+        run: pip install requests
+
+      - name: 執行智慧分流抓價
+        run: python fetch_data.py
+
+      - name: 自動存回更新後的 data.js
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data.js
+          git diff --staged --quiet || (git commit -m "Auto update prices" && git push)
