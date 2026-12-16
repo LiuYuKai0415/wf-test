@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>分類排行榜 | Warframe Market</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <nav class="navbar" id="navbar"></nav>
+
+  <div class="container">
+    <div id="rankingView">
+      <div class="ranking-header">
+        <div>
+          <h2 class="ranking-title" id="rankingTitle">全站物品排行榜</h2>
+          <p class="ranking-sub" id="statusText">載入中...</p>
+        </div>
+        <div class="table-search-wrap">
+          <span class="table-search-icon">🔍</span>
+          <input type="text" id="tableSearchInput" class="table-search-input" placeholder="本分類內快速篩選中英文名稱..." />
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="control-group">
+          <label for="timeRange">統計區間</label>
+          <select id="timeRange">
+            <option value="48h" selected>48 小時均價</option>
+            <option value="90d">90 天均價</option>
+          </select>
+        </div>
+
+        <div class="control-group hidden" id="rarityGroup">
+          <label id="rarityLabel" for="rarityFilter">稀有度</label>
+          <select id="rarityFilter">
+            <option value="all" selected>全部稀有度</option>
+            <option value="legendary">傳說 (Legendary)</option>
+            <option value="rare">稀有 (Rare)</option>
+            <option value="uncommon">罕見 (Uncommon)</option>
+            <option value="common">普通 (Common)</option>
+          </select>
+        </div>
+
+        <div class="control-group hidden" id="eraGroup">
+          <label for="eraFilter">遺物紀元</label>
+          <select id="eraFilter">
+            <option value="all" selected>全部紀元</option>
+            <option value="lith">古紀 (Lith)</option>
+            <option value="meso">前紀 (Meso)</option>
+            <option value="neo">中紀 (Neo)</option>
+            <option value="axi">後紀 (Axi)</option>
+            <option value="requiem">安魂 (Requiem)</option>
+            <option value="vanguard">先鋒 (Vanguard)</option>
+          </select>
+        </div>
+
+        <div class="control-group" id="rankModeGroup">
+          <label id="rankModeLabel" for="rankMode">價格等級基準</label>
+          <select id="rankMode">
+            <option value="max" selected>滿級均價 (Max Rank)</option>
+            <option value="r0">0 級均價 (Rank 0)</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label for="sortBy">排序方式</label>
+          <select id="sortBy"></select>
+        </div>
+
+        <div class="control-group">
+          <label for="sanityFilter">異常價／防洗錢過濾</label>
+          <select id="sanityFilter">
+            <option value="hide" selected>智慧防洗錢（隱藏異常）</option>
+            <option value="warn">顯示全部（標記異常警告）</option>
+            <option value="only_suspect">只看被攔截的異常品</option>
+          </select>
+        </div>
+
+        <div class="control-group">
+          <label id="minVolLabel" for="minVol">最低成交量過濾</label>
+          <select id="minVol">
+            <option value="0" selected>不限制</option>
+            <option value="3">成交 ≥ 3 筆</option>
+            <option value="10">成交 ≥ 10 筆</option>
+            <option value="30">成交 ≥ 30 筆</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="text-align:center;">排名</th>
+              <th>物品名稱</th>
+              <th>近期趨勢 (1週 / 2週)</th>
+              <th id="compareColHeader" class="hidden">比價</th>
+              <th id="priceColHeader">滿級 48h 均價</th>
+              <th id="volColHeader">48h 成交量</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+
+      <div class="pagination hidden" id="paginationBar">
+        <button class="page-btn" id="prevPageBtn" onclick="changePage(-1)">← 上一頁</button>
+        <span class="page-info" id="pageInfo">第 1 / 1 頁</span>
+        <button class="page-btn" id="nextPageBtn" onclick="changePage(1)">下一頁 →</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="common.js"></script>
+  <script src="ranking.js"></script>
+</body>
+</html>

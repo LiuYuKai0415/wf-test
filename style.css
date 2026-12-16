@@ -1094,3 +1094,7 @@ tbody tr.clickable-row:hover td { background: var(--surface-hover); }
 .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .page-info { font-size: 0.88rem; color: var(--muted); }
 .empty-msg { text-align: center; padding: 36px 16px; color: var(--muted); }
+/* 多頁面連結樣式修正 */
+a.nav-link { text-decoration: none; display: inline-flex; align-items: center; }
+a.back-btn { text-decoration: none; display: inline-flex; align-items: center; }
+a.dropdown-item { text-decoration: none; color: inherit; }

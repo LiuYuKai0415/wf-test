@@ -4,48 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Warframe Market | 全站查價與分類排行</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- 頂部導覽列：「全部」排第一個，懸停時純文字變色淡入淡出 -->
-  <nav class="navbar">
-    <div class="nav-inner">
-      <div class="nav-left">
-        <a class="brand" onclick="openHome(true)">WARFRAME<span>.MARKET</span></a>
-        <div class="nav-links">
-          <button class="nav-link active" data-nav="home" onclick="openHome(true)">搜尋</button>
-          <span class="nav-divider"></span>
-          <button class="nav-link" data-nav="all" onclick="openCategory('all')">全部</button>
-          <button class="nav-link" data-nav="arcane" onclick="openCategory('arcane')">賦能</button>
-          <button class="nav-link" data-nav="warframe" onclick="openCategory('warframe')">Prime 戰甲</button>
-          <button class="nav-link" data-nav="weapon" onclick="openCategory('weapon')">Prime 武器</button>
-          <button class="nav-link" data-nav="companion" onclick="openCategory('companion')">Prime 同伴</button>
-          <button class="nav-link" data-nav="prime_part" onclick="openCategory('prime_part')">Prime 散件</button>
-          <button class="nav-link" data-nav="mod" onclick="openCategory('mod')">Mod</button>
-          <button class="nav-link" data-nav="relic" onclick="openCategory('relic')">遺物</button>
-          <button class="nav-link" data-nav="weapon_other" onclick="openCategory('weapon_other')">一般武器</button>
-          <button class="nav-link" data-nav="misc" onclick="openCategory('misc')">其他雜項</button>
-        </div>
-      </div>
-      <div class="nav-right">
-        <span class="pill-badge">PC</span>
-        <span id="updatedAt"></span>
-      </div>
-    </div>
-  </nav>
+  <nav class="navbar" id="navbar"></nav>
 
   <div class="container">
-    <!-- ==================== 視圖 1：首頁（搜尋 + 創意單品展示卡） ==================== -->
     <div id="homeView" class="search-page">
       <div class="search-top-area">
-        <div class="search-header" id="searchHeader">
+        <div class="search-header">
           <h1 class="search-title">WARFRAME<span>.MARKET</span></h1>
           <p class="search-sub" id="heroSub">輸入物品名稱查價與歷史走勢，或點選上方選單看分類排行榜</p>
         </div>
 
         <div class="search-bar-row">
-          <button class="back-btn hidden" id="backToRankBtn" onclick="returnToRanking()">← 返回排行榜</button>
           <div class="search-box-wrap">
             <input
               type="text"
@@ -59,208 +31,11 @@
           </div>
         </div>
       </div>
-
-      <!-- 創意單品詳情卡（Orbiter Glass） -->
-      <div id="detailPanel" class="item-detail-card hidden">
-        <div class="detail-accent-bar"></div>
-
-        <div class="detail-hero">
-          <div class="pedestal-wrap">
-            <div class="pedestal-outer-ring"></div>
-            <div class="pedestal-inner-ring">
-              <img class="pedestal-thumb" id="detailThumb" src="" alt="" />
-            </div>
-          </div>
-
-          <div class="hero-identity">
-            <div class="hero-eyebrow" id="detailEyebrow"></div>
-            <div class="hero-name-zh" id="detailNameZh"></div>
-            <div class="hero-name-en" id="detailNameEn"></div>
-            <div class="hero-quick-links" id="detailQuickLinks"></div>
-          </div>
-
-          <div class="hero-telemetry" id="detailTelemetry"></div>
-        </div>
-
-        <div class="detail-tab-bar">
-          <div class="detail-tabs">
-            <button class="detail-tab-btn active" data-tab="chart" onclick="switchDetailTab('chart')">📈 市場走勢</button>
-            <button class="detail-tab-btn" data-tab="compare" onclick="switchDetailTab('compare')">⚖️ 價差與明細</button>
-            <button class="detail-tab-btn" data-tab="drops" onclick="switchDetailTab('drops')">📦 掉落與資訊</button>
-          </div>
-          <div class="detail-tab-actions">
-            <a class="wfm-primary-btn" id="detailWfmLink" href="#" target="_blank" rel="noopener">前往 WFM 即時訂單 ↗</a>
-          </div>
-        </div>
-
-        <!-- 分頁 A：市場走勢 -->
-        <div id="tabPaneChart">
-          <div class="kpi-strip" id="detailKpiStrip"></div>
-
-          <div class="chart-section">
-            <div class="chart-header">
-              <div class="chart-title">價格與成交量走勢</div>
-              <div class="range-tabs">
-                <button class="range-tab" id="tab48h" onclick="setChartRange('48h')">48小時</button>
-                <button class="range-tab active" id="tab90d" onclick="setChartRange('90d')">90天</button>
-              </div>
-            </div>
-
-            <div class="chart-rank-wrap hidden" id="chartRankWrap">
-              <label class="chart-rank-label" id="chartRankLabel" for="chartRankSelect">等級篩選</label>
-              <select class="chart-rank-select" id="chartRankSelect" onchange="setChartRank(this.value)"></select>
-            </div>
-
-            <div id="chartNoData" class="empty-msg hidden">此區間尚無成交紀錄（可切換 90天 / 48小時 或不同等級查看）</div>
-
-            <div id="chartsWrapper">
-              <div class="price-chart-box">
-                <canvas id="priceCanvas"></canvas>
-              </div>
-              <div class="vol-label-right">成交筆數</div>
-              <div class="vol-chart-box">
-                <canvas id="volCanvas"></canvas>
-              </div>
-
-              <div class="chart-legend-bar">
-                <label class="legend-toggle">
-                  <span class="legend-swatch" style="background:#5294ff;"></span>
-                  <span>中價</span>
-                  <input type="checkbox" id="chkMedian" checked onchange="renderCharts()" />
-                </label>
-                <label class="legend-toggle">
-                  <span class="legend-swatch" style="background:#9aa5b1;"></span>
-                  <span>簡易移動平均</span>
-                  <input type="checkbox" id="chkSma" checked onchange="renderCharts()" />
-                </label>
-                <label class="legend-toggle">
-                  <span class="legend-swatch band"></span>
-                  <span>唐奇安通道</span>
-                  <input type="checkbox" id="chkDonch" checked onchange="renderCharts()" />
-                </label>
-                <label class="legend-toggle">
-                  <span class="legend-swatch" style="background:#e05d6f;"></span>
-                  <span>平均價格</span>
-                  <input type="checkbox" id="chkAvg" onchange="renderCharts()" />
-                </label>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 分頁 B：價差與明細 -->
-        <div id="tabPaneCompare" class="detail-subpanel hidden"></div>
-
-        <!-- 分頁 C：掉落與資訊 -->
-        <div id="tabPaneDrops" class="detail-subpanel hidden"></div>
-      </div>
-    </div>
-
-    <!-- ==================== 視圖 2：分類排行榜 ==================== -->
-    <div id="rankingView" class="hidden">
-      <div class="ranking-header">
-        <div>
-          <h2 class="ranking-title" id="rankingTitle">全站物品排行榜</h2>
-          <p class="ranking-sub" id="statusText">載入中...</p>
-        </div>
-        <div class="table-search-wrap">
-          <span class="table-search-icon">🔍</span>
-          <input type="text" id="tableSearchInput" class="table-search-input" placeholder="本分類內快速篩選中英文名稱..." />
-        </div>
-      </div>
-
-      <div class="controls">
-        <div class="control-group">
-          <label for="timeRange">統計區間</label>
-          <select id="timeRange">
-            <option value="48h" selected>48 小時均價</option>
-            <option value="90d">90 天均價</option>
-          </select>
-        </div>
-
-        <div class="control-group hidden" id="rarityGroup">
-          <label id="rarityLabel" for="rarityFilter">稀有度</label>
-          <select id="rarityFilter">
-            <option value="all" selected>全部稀有度</option>
-            <option value="legendary">傳說 (Legendary)</option>
-            <option value="rare">稀有 (Rare)</option>
-            <option value="uncommon">罕見 (Uncommon)</option>
-            <option value="common">普通 (Common)</option>
-          </select>
-        </div>
-
-        <div class="control-group hidden" id="eraGroup">
-          <label for="eraFilter">遺物紀元</label>
-          <select id="eraFilter">
-            <option value="all" selected>全部紀元</option>
-            <option value="lith">古紀 (Lith)</option>
-            <option value="meso">前紀 (Meso)</option>
-            <option value="neo">中紀 (Neo)</option>
-            <option value="axi">後紀 (Axi)</option>
-            <option value="requiem">安魂 (Requiem)</option>
-            <option value="vanguard">先鋒 (Vanguard)</option>
-          </select>
-        </div>
-
-        <div class="control-group" id="rankModeGroup">
-          <label id="rankModeLabel" for="rankMode">價格等級基準</label>
-          <select id="rankMode">
-            <option value="max" selected>滿級均價 (Max Rank)</option>
-            <option value="r0">0 級均價 (Rank 0)</option>
-          </select>
-        </div>
-
-        <div class="control-group">
-          <label for="sortBy">排序方式</label>
-          <select id="sortBy"></select>
-        </div>
-
-        <div class="control-group">
-          <label for="sanityFilter">異常價／防洗錢過濾</label>
-          <select id="sanityFilter">
-            <option value="hide" selected>智慧防洗錢（隱藏異常）</option>
-            <option value="warn">顯示全部（標記異常警告）</option>
-            <option value="only_suspect">只看被攔截的異常品</option>
-          </select>
-        </div>
-
-        <div class="control-group">
-          <label id="minVolLabel" for="minVol">最低成交量過濾</label>
-          <select id="minVol">
-            <option value="0" selected>不限制</option>
-            <option value="3">成交 ≥ 3 筆</option>
-            <option value="10">成交 ≥ 10 筆</option>
-            <option value="30">成交 ≥ 30 筆</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th style="text-align:center;">排名</th>
-              <th>物品名稱</th>
-              <th>近期趨勢 (1週 / 2週)</th>
-              <th id="compareColHeader" class="hidden">比價</th>
-              <th id="priceColHeader">滿級 48h 均價</th>
-              <th id="volColHeader">48h 成交量</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody id="tableBody"></tbody>
-        </table>
-      </div>
-
-      <div class="pagination hidden" id="paginationBar">
-        <button class="page-btn" id="prevPageBtn" onclick="changePage(-1)">← 上一頁</button>
-        <span class="page-info" id="pageInfo">第 1 / 1 頁</span>
-        <button class="page-btn" id="nextPageBtn" onclick="changePage(1)">下一頁 →</button>
-      </div>
     </div>
   </div>
 
   <script src="data.js"></script>
-  <script src="app.js"></script>
+  <script src="common.js"></script>
+  <script src="home.js"></script>
 </body>
 </html>
