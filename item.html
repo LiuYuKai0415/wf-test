@@ -7,8 +7,11 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body class="is-loading">
+  <div id="pageLoader" class="page-loader"></div>
   <nav class="navbar" id="navbar"></nav>
+  <script src="common.js"></script>
+  <script>renderNavbarEarly();</script>
 
   <div class="container">
     <div class="search-page compact">
@@ -33,7 +36,6 @@
         找不到對應的物品，請使用上方搜尋欄重新查詢，或點選上方分類選單瀏覽。
       </div>
 
-      <!-- 創意單品詳情卡（Orbiter Glass） -->
       <div id="detailPanel" class="item-detail-card hidden">
         <div class="detail-accent-bar"></div>
 
@@ -47,12 +49,18 @@
 
           <div class="hero-identity">
             <div class="hero-eyebrow" id="detailEyebrow"></div>
-            <div class="hero-name-zh" id="detailNameZh"></div>
-            <div class="hero-name-en" id="detailNameEn"></div>
+            <div class="hero-name-row">
+              <span class="hero-name-zh copyable-name" id="detailNameZh" title="點擊複製中文名稱"></span>
+            </div>
+            <div class="hero-name-row">
+              <span class="hero-name-en copyable-name" id="detailNameEn" title="點擊複製英文名稱"></span>
+            </div>
             <div class="hero-quick-links" id="detailQuickLinks"></div>
           </div>
 
           <div class="hero-telemetry" id="detailTelemetry"></div>
+
+          <div id="detailPrimeStrip" class="prime-parts-strip hidden"></div>
         </div>
 
         <div class="detail-tab-bar">
@@ -66,7 +74,6 @@
           </div>
         </div>
 
-        <!-- 分頁 A：市場走勢 -->
         <div id="tabPaneChart">
           <div class="kpi-strip" id="detailKpiStrip"></div>
 
@@ -121,17 +128,14 @@
           </div>
         </div>
 
-        <!-- 分頁 B：價差與明細 -->
         <div id="tabPaneCompare" class="detail-subpanel hidden"></div>
-
-        <!-- 分頁 C：掉落與資訊 -->
         <div id="tabPaneDrops" class="detail-subpanel hidden"></div>
       </div>
     </div>
   </div>
 
   <script src="data.js"></script>
-  <script src="common.js"></script>
   <script src="item.js"></script>
+  <script src="nautilus.js"></script>
 </body>
 </html>

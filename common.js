@@ -1,4 +1,7 @@
 const CATEGORY_NAMES = {
+  watchlist: "我的收藏清單",
+  ducats: "虛空商人・杜卡德掃貨",
+  profit: "賺錢 CP 榜",
   all: "全站物品",
   arcane: "賦能",
   warframe: "Prime 戰甲",
@@ -25,7 +28,7 @@ const NAV_CATEGORIES = [
 ];
 
 const PRIME_COMPARE_CATS = new Set(["warframe", "weapon", "companion", "prime_part"]);
-const NO_RANK_CATS = new Set(["warframe", "weapon", "companion", "prime_part"]);
+const NO_RANK_CATS = new Set(["warframe", "weapon", "companion", "prime_part", "ducats"]);
 
 const RARITY_LABELS = {
   common: "普通",
@@ -51,8 +54,12 @@ const RELIC_TIER_INFO = [
   { key: "max", label: "光輝 (Radiant)" }
 ];
 
+const NAV_META_CACHE_KEY = "wf_nav_meta_v1";
 let dataRefDate = new Date();
 let compareCache = { "48h": new Map(), "90d": new Map() };
+let pageTransitionsBound = false;
+let customSelectDocBound = false;
+let copyToastTimer = null;
 
 function parseRefDate() {
   const ts = window.WF_DATA && window.WF_DATA.updated_at ? window.WF_DATA.updated_at.slice(0, 10) : "";
@@ -69,12 +76,78 @@ function initCommonData() {
   dataRefDate = parseRefDate();
   preprocessAllItems(window.WF_DATA.items);
   buildCompareCaches(window.WF_DATA.items);
+  try {
+    localStorage.setItem(NAV_META_CACHE_KEY, JSON.stringify({
+      count: window.WF_DATA.items.length,
+      updated_at: window.WF_DATA.updated_at || ""
+    }));
+  } catch {}
   return true;
+}
+
+function formatUpdateTimestamp(rawTs) {
+  if (!rawTs || rawTs.length < 16) return "--/-- --:--";
+  return rawTs.slice(5, 16).replace("-", "/");
+}
+
+function getNavMetaSnapshot() {
+  if (window.WF_DATA && Array.isArray(window.WF_DATA.items)) {
+    return {
+      ready: true,
+      count: window.WF_DATA.items.length,
+      updated_at: window.WF_DATA.updated_at || ""
+    };
+  }
+  try {
+    const cached = JSON.parse(localStorage.getItem(NAV_META_CACHE_KEY) || "null");
+    if (cached && typeof cached.count === "number") {
+      return { ready: true, count: cached.count, updated_at: cached.updated_at || "" };
+    }
+  } catch {}
+  return { ready: false, count: 0, updated_at: "" };
+}
+
+function buildNavStatusHtml(meta) {
+  if (!meta.ready) {
+    return `<span class="pill-badge">PC</span><span class="nav-meta-text">資料同步中...</span>`;
+  }
+  const updFmt = formatUpdateTimestamp(meta.updated_at);
+  return `<span class="pill-badge">PC</span>
+          <span class="nav-meta-text">收錄 <strong>${meta.count}</strong> 件</span>
+          <span class="nav-meta-sep">｜</span>
+          <span class="nav-meta-text">最後更新時間 <strong>${updFmt}</strong></span>`;
+}
+
+function detectEarlyNavKey() {
+  const path = (window.location.pathname || "").toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  if (path.endsWith("ranking.html")) {
+    const cat = params.get("cat") || "all";
+    return CATEGORY_NAMES[cat] ? cat : "all";
+  }
+  if (path.endsWith("item.html")) {
+    const from = params.get("from") || "";
+    return CATEGORY_NAMES[from] ? from : "home";
+  }
+  return "home";
 }
 
 function renderNavbar(activeNavKey) {
   const navEl = document.getElementById("navbar");
   if (!navEl) return;
+
+  const meta = getNavMetaSnapshot();
+  const statusHtml = buildNavStatusHtml(meta);
+
+  // 若導覽列已由 renderNavbarEarly 畫好，直接就地更新狀態與高亮，避免任何閃爍
+  if (navEl.dataset.rendered === "1") {
+    navEl.querySelectorAll(".nav-link").forEach(a => {
+      a.classList.toggle("active", a.dataset.nav === activeNavKey);
+    });
+    const statusEl = document.getElementById("updatedAt");
+    if (statusEl) statusEl.innerHTML = statusHtml;
+    return;
+  }
 
   const catLinksHtml = NAV_CATEGORIES.map(cat => {
     const label = cat === "all" ? "全部" : CATEGORY_NAMES[cat];
@@ -82,28 +155,234 @@ function renderNavbar(activeNavKey) {
     return `<a class="${cls}" data-nav="${cat}" href="ranking.html?cat=${cat}">${label}</a>`;
   }).join("");
 
-  const updatedText = (window.WF_DATA && Array.isArray(window.WF_DATA.items))
-    ? `收錄 ${window.WF_DATA.items.length} 件 ｜ ${window.WF_DATA.updated_at.slice(5, 16)}`
-    : "尚未載入 data.js";
-
   navEl.innerHTML = `
     <div class="nav-inner">
-      <div class="nav-left">
+      <div class="nav-top-row">
         <a class="brand" href="index.html">WARFRAME<span>.MARKET</span></a>
+        <div class="nav-right" id="updatedAt">${statusHtml}</div>
+      </div>
+      <div class="nav-links-row">
         <div class="nav-links">
           <a class="nav-link ${activeNavKey === "home" ? "active" : ""}" data-nav="home" href="index.html">搜尋</a>
+          <span class="nav-divider"></span>
+          <a class="nav-link ${activeNavKey === "watchlist" ? "active" : ""}" data-nav="watchlist" href="ranking.html?cat=watchlist">★ 收藏</a>
+          <a class="nav-link ${activeNavKey === "ducats" ? "active" : ""}" data-nav="ducats" href="ranking.html?cat=ducats">🪙 杜卡德掃貨</a>
+          <a class="nav-link ${activeNavKey === "profit" ? "active" : ""}" data-nav="profit" href="ranking.html?cat=profit">💰 賺錢 CP 榜</a>
           <span class="nav-divider"></span>
           ${catLinksHtml}
         </div>
       </div>
-      <div class="nav-right">
-        <span class="pill-badge">PC</span>
-        <span id="updatedAt">${updatedText}</span>
-      </div>
     </div>
   `;
+  navEl.dataset.rendered = "1";
 }
 
+function renderNavbarEarly(forcedKey) {
+  renderNavbar(forcedKey || detectEarlyNavKey());
+}
+
+/* ==================== 頁面過場動畫與載入閃爍消除 ==================== */
+function navigateTo(url) {
+  if (!url) return;
+  document.body.classList.add("is-leaving");
+  const loader = document.getElementById("pageLoader");
+  if (loader) {
+    loader.classList.remove("done");
+    loader.classList.add("leaving");
+  }
+  setTimeout(() => {
+    window.location.href = url;
+  }, 140);
+}
+
+function bindPageTransitions() {
+  if (pageTransitionsBound) return;
+  pageTransitionsBound = true;
+
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[href]");
+    if (!a) return;
+    if (a.target === "_blank" || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+
+    const rawHref = a.getAttribute("href") || "";
+    if (!rawHref || rawHref.startsWith("#") || rawHref.startsWith("javascript:") || /^https?:\/\//i.test(rawHref)) return;
+
+    const dest = new URL(rawHref, window.location.href);
+    if (dest.href === window.location.href) return;
+
+    e.preventDefault();
+    navigateTo(rawHref);
+  });
+
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) {
+      document.body.classList.remove("is-leaving", "is-loading");
+      document.body.classList.add("page-ready");
+      const loader = document.getElementById("pageLoader");
+      if (loader) {
+        loader.classList.remove("leaving");
+        loader.classList.add("done");
+      }
+    }
+  });
+}
+
+function finishPageLoad() {
+  bindPageTransitions();
+  const loader = document.getElementById("pageLoader");
+  requestAnimationFrame(() => {
+    document.body.classList.remove("is-loading", "is-leaving");
+    void document.body.offsetWidth;
+    document.body.classList.add("page-ready");
+    if (loader) loader.classList.add("done");
+  });
+}
+
+/* ==================== 自訂深色動畫下拉選單 ==================== */
+function closeAllCustomSelects(exceptWrap) {
+  document.querySelectorAll(".cselect.open").forEach(w => {
+    if (w !== exceptWrap) {
+      w.classList.remove("open");
+      const grp = w.closest(".control-group, .chart-rank-wrap");
+      if (grp) grp.classList.remove("cselect-raised");
+    }
+  });
+}
+
+function syncCustomSelectOptions(selectEl) {
+  const wrap = selectEl._cselect;
+  if (!wrap) return;
+  const labelEl = wrap.querySelector(".cselect-label");
+  const menuEl = wrap.querySelector(".cselect-menu");
+  const opts = Array.from(selectEl.options);
+  const selectedOpt = opts.find(o => o.value === selectEl.value) || opts[0];
+
+  labelEl.textContent = selectedOpt ? selectedOpt.textContent : "";
+  menuEl.innerHTML = opts.map(o => `
+    <button type="button" class="cselect-opt ${o.value === selectEl.value ? "selected" : ""}" data-value="${escapeHtml(o.value)}">
+      <span class="cselect-opt-text">${escapeHtml(o.textContent)}</span>
+      <span class="cselect-check">✓</span>
+    </button>
+  `).join("");
+}
+
+function refreshCustomSelect(selectEl) {
+  if (!selectEl) return;
+  if (!selectEl._cselect) {
+    enhanceCustomSelect(selectEl);
+    return;
+  }
+  syncCustomSelectOptions(selectEl);
+}
+
+function enhanceCustomSelect(selectEl) {
+  if (!selectEl || selectEl._cselect) return;
+
+  if (!customSelectDocBound) {
+    customSelectDocBound = true;
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".cselect")) closeAllCustomSelects(null);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllCustomSelects(null);
+    });
+  }
+
+  const wrap = document.createElement("div");
+  wrap.className = "cselect";
+  if (selectEl.classList.contains("chart-rank-select")) {
+    wrap.classList.add("cselect-accent");
+  }
+
+  selectEl.parentNode.insertBefore(wrap, selectEl);
+  selectEl.classList.add("cselect-native");
+  wrap.appendChild(selectEl);
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "cselect-trigger";
+  trigger.innerHTML = `<span class="cselect-label"></span><span class="cselect-arrow">▾</span>`;
+
+  const menu = document.createElement("div");
+  menu.className = "cselect-menu";
+  menu.setAttribute("role", "listbox");
+
+  wrap.appendChild(trigger);
+  wrap.appendChild(menu);
+  selectEl._cselect = wrap;
+
+  syncCustomSelectOptions(selectEl);
+
+  trigger.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const willOpen = !wrap.classList.contains("open");
+    closeAllCustomSelects(wrap);
+    wrap.classList.toggle("open", willOpen);
+    const grp = wrap.closest(".control-group, .chart-rank-wrap");
+    if (grp) grp.classList.toggle("cselect-raised", willOpen);
+  });
+
+  menu.addEventListener("click", (e) => {
+    const btn = e.target.closest(".cselect-opt");
+    if (!btn) return;
+    const val = btn.dataset.value;
+    const changed = selectEl.value !== val;
+    selectEl.value = val;
+    syncCustomSelectOptions(selectEl);
+    closeAllCustomSelects(null);
+    if (changed) {
+      selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+
+  selectEl.addEventListener("change", () => syncCustomSelectOptions(selectEl));
+}
+
+function initCustomSelects(root = document) {
+  root.querySelectorAll("select").forEach(sel => enhanceCustomSelect(sel));
+}
+
+/* ==================== 一鍵複製與輕量提示 Toast ==================== */
+function showCopyToast(message) {
+  let toast = document.getElementById("copyToast");
+  if (!toast) {
+    toast = document.createElement("div");
+    toast.id = "copyToast";
+    toast.className = "copy-toast";
+    document.body.appendChild(toast);
+  }
+  toast.textContent = message;
+  toast.classList.add("show");
+  if (copyToastTimer) clearTimeout(copyToastTimer);
+  copyToastTimer = setTimeout(() => {
+    toast.classList.remove("show");
+  }, 1500);
+}
+
+function copyTextWithFeedback(text, el) {
+  if (!text) return;
+  const onDone = () => {
+    showCopyToast(`✓ 已複製：${text}`);
+    if (el) {
+      el.classList.add("copied-flash");
+      setTimeout(() => el.classList.remove("copied-flash"), 480);
+    }
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(onDone).catch(() => {});
+  } else {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); onDone(); } catch {}
+    document.body.removeChild(ta);
+  }
+}
+
+/* ==================== 基礎工具與資料計算 ==================== */
 function escapeHtml(str) {
   return String(str || "")
     .replace(/&/g, "\x26amp;")
@@ -112,7 +391,6 @@ function escapeHtml(str) {
     .replace(/"/g, "\x26quot;")
     .replace(/'/g, "\x26#39;");
 }
-
 
 function slugToEnglish(slug) {
   if (!slug) return "";
@@ -153,12 +431,8 @@ function getThemeClass(item) {
 
 function copyFromBtn(btnEl) {
   const text = btnEl.dataset.copy || "";
-  if (!text || !navigator.clipboard) return;
-  navigator.clipboard.writeText(text).then(() => {
-    const prev = btnEl.textContent;
-    btnEl.textContent = "✓ 已複製";
-    setTimeout(() => { btnEl.textContent = prev; }, 1200);
-  });
+  if (!text) return;
+  copyTextWithFeedback(text, btnEl);
 }
 
 function calcSeriesSummary(series) {
@@ -501,7 +775,61 @@ function buildPrimeVerdictBadge(cmp) {
   return `<span class="verdict-warn">散件與整套同價</span>`;
 }
 
-/* 全站共用搜尋欄：點選直接跳轉至 item.html?slug=... */
+/* ==================== 全站賺錢 CP 值評估 ==================== */
+function calcProfitMetrics(item, range, mode) {
+  const m = getMetric(item, range, mode);
+  const avg = m.avg || 0;
+  const vol = m.vol || 0;
+  if (avg <= 0 || vol <= 0) {
+    return {
+      score: 0,
+      turnover: 0,
+      dailyVol: 0,
+      tier: "none",
+      label: "無成交",
+      reason: "該區間無成交紀錄",
+      badgeClass: "verdict-low"
+    };
+  }
+
+  const daysDiv = range === "90d" ? 90 : 2;
+  const dailyVol = Math.round((vol / daysDiv) * 10) / 10;
+  const turnover = Math.round(avg * vol);
+  // 綜合指數：賣出均價 × √日均銷量（平衡高單價與脫手速度）
+  const score = Math.round(avg * Math.sqrt(dailyVol));
+
+  let tier = "low", label = "○ 偏冷門", reason = "價格與銷量皆偏低，不建議專程刷", badgeClass = "verdict-low";
+  if (score >= 420 && dailyVol >= 8 && avg >= 40) {
+    tier = "s";
+    label = "🔥 極推搶手";
+    reason = "單價夠肥且買家搶著收，刷到秒出";
+    badgeClass = "verdict-parts";
+  } else if (score >= 160 && dailyVol >= 3 && avg >= 30) {
+    tier = "a";
+    label = "💎 穩賺主力";
+    reason = "價量平衡穩健，出單快又賺得有感";
+    badgeClass = "verdict-set";
+  } else if (dailyVol >= 15 && avg >= 6) {
+    tier = "fast";
+    label = "⚡ 薄利快銷";
+    reason = "單價不高但走量極快，靠量堆白金";
+    badgeClass = "verdict-fast";
+  } else if (avg >= 80 && dailyVol < 3) {
+    tier = "slow";
+    label = "⏳ 高價慢賣";
+    reason = "賣一件賺不少，但掛單需要耐心等買家";
+    badgeClass = "verdict-warn";
+  } else if (score >= 65) {
+    tier = "mid";
+    label = "● 順手可賣";
+    reason = "有基本流動性，手上有多的可掛單出清";
+    badgeClass = "verdict-mid";
+  }
+
+  return { score, turnover, dailyVol, tier, label, reason, badgeClass };
+}
+
+/* ==================== 全站搜尋下拉選單 ==================== */
 function bindGlobalSearch(inputId, clearId, dropdownId) {
   const inputEl = document.getElementById(inputId);
   const clearEl = document.getElementById(clearId);
@@ -564,7 +892,7 @@ function bindGlobalSearch(inputId, clearId, dropdownId) {
   inputEl.addEventListener("focus", updateDropdown);
   inputEl.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && lastMatches.length > 0) {
-      window.location.href = `item.html?slug=${encodeURIComponent(lastMatches[0].slug)}`;
+      navigateTo(`item.html?slug=${encodeURIComponent(lastMatches[0].slug)}`);
     }
   });
 
@@ -581,4 +909,31 @@ function bindGlobalSearch(inputId, clearId, dropdownId) {
       dropdownEl.classList.add("hidden");
     }
   });
+}
+
+/* ==================== 我的收藏清單 & 杜卡德工具 ==================== */
+const WATCHLIST_KEY = "wf_watchlist_v1";
+let watchlist = {};
+try { watchlist = JSON.parse(localStorage.getItem(WATCHLIST_KEY) || "{}"); } catch { watchlist = {}; }
+
+function saveWatchlist() {
+  localStorage.setItem(WATCHLIST_KEY, JSON.stringify(watchlist));
+}
+
+function isSaved(slug) {
+  return Object.prototype.hasOwnProperty.call(watchlist, slug);
+}
+
+function toggleWatchlist(slug, ev) {
+  if (ev) ev.stopPropagation();
+  if (isSaved(slug)) delete watchlist[slug];
+  else watchlist[slug] = true;
+  saveWatchlist();
+  if (typeof window.onWatchlistChanged === "function") window.onWatchlistChanged(slug);
+}
+
+function getDucatsRatio(item, range) {
+  const d = item.ducats || 0;
+  const p = getMetric(item, range, "max").avg;
+  return (d > 0 && p > 0) ? Math.round((d / p) * 10) / 10 : 0;
 }

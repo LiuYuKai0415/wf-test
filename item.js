@@ -43,19 +43,160 @@ function setChartRank(rank) {
   if (activeItem) renderDetailTelemetry(activeItem, rank);
   syncItemUrl();
   renderCharts();
+  if (typeof window.refreshNautilus === "function") window.refreshNautilus();
 }
 
 function openRelicChartTier(tierKey) {
   chartRank = tierKey;
   const rankSelect = document.getElementById("chartRankSelect");
-  if (rankSelect) rankSelect.value = tierKey;
+  if (rankSelect) {
+    rankSelect.value = tierKey;
+    refreshCustomSelect(rankSelect);
+  }
   if (activeItem) renderDetailTelemetry(activeItem, tierKey);
   switchDetailTab("chart");
+  if (typeof window.refreshNautilus === "function") window.refreshNautilus();
+}
+
+function renderDetailQuickLinks() {
+  if (!activeItem) return;
+  const wikiUrl = buildWikiUrl(activeItem);
+  const bulkHtml = activeItem.bulk_tradable
+    ? `<span class="chip-action bulk-tag">⚡ 可批量交易</span>`
+    : "";
+  const saved = isSaved(activeItem.slug);
+
+  document.getElementById("detailQuickLinks").innerHTML = `
+    <button class="chip-action ${saved ? "saved-chip" : ""}" onclick="toggleWatchlist('${activeItem.slug}', event)">${saved ? "★ 已收藏" : "☆ 加入收藏"}</button>
+    <a class="chip-action" href="${wikiUrl}" target="_blank" rel="noopener">📖 官方維基 ↗</a>
+    ${bulkHtml}
+  `;
+}
+
+function getShortPartLabel(partItem, setItem) {
+  const baseName = (setItem.name || "").replace(/\s*一套\s*$/, "").trim();
+  const raw = (partItem.name || "").trim();
+  if (baseName && raw.startsWith(baseName)) {
+    const trimmed = raw.slice(baseName.length).trim();
+    if (trimmed) return trimmed;
+  }
+  return raw;
+}
+
+function renderDetailPrimeStrip(item) {
+  const stripEl = document.getElementById("detailPrimeStrip");
+  if (!stripEl) return;
+
+  const cmp = getPrimeCompare(item, "48h");
+  if (!cmp) {
+    stripEl.classList.add("hidden");
+    stripEl.innerHTML = "";
+    return;
+  }
+
+  const fromSuffix = fromCategory ? `&from=${encodeURIComponent(fromCategory)}` : "";
+  const s = cmp.setItem;
+  const isSetCurrent = item.slug === s.slug;
+
+  const setNodeHtml = `
+    <a class="prime-part-node set-node ${isSetCurrent ? "active" : ""}"
+       href="item.html?slug=${encodeURIComponent(s.slug)}${fromSuffix}"
+       title="${escapeHtml(s.name)}（48h 均價 ${cmp.setPrice}p）">
+      <div class="prime-node-circle">
+        <img src="${s.thumb}" alt="" onerror="this.style.visibility='hidden'" />
+        <span class="prime-node-qty set-qty">整套</span>
+      </div>
+      <div class="prime-node-name">整套</div>
+      <div class="prime-node-price">${cmp.setPrice > 0 ? cmp.setPrice + "p" : "-"}</div>
+    </a>
+  `;
+
+  let keyPart = null;
+  let keyPartCost = 0;
+  let keyPartUnitPrice = 0;
+
+  const partsNodesHtml = cmp.parts.map(p => {
+    const qty = p.qty_in_set || 1;
+    const pm = getMetric(p, "48h", "max");
+    const subtotal = pm.avg * qty;
+    if (subtotal > keyPartCost) {
+      keyPartCost = subtotal;
+      keyPartUnitPrice = pm.avg;
+      keyPart = p;
+    }
+
+    const isCurrent = item.slug === p.slug;
+    const shortName = getShortPartLabel(p, s);
+    return `
+      <a class="prime-part-node ${isCurrent ? "active" : ""}"
+         href="item.html?slug=${encodeURIComponent(p.slug)}${fromSuffix}"
+         title="${escapeHtml(p.name)}（需求 ×${qty}，48h 均價 ${pm.avg}p）">
+        <div class="prime-node-circle">
+          <img src="${p.thumb}" alt="" onerror="this.style.visibility='hidden'" />
+          <span class="prime-node-qty ${qty > 1 ? "multi" : ""}">×${qty}</span>
+        </div>
+        <div class="prime-node-name">${escapeHtml(shortName)}</div>
+        <div class="prime-node-price">${pm.avg > 0 ? pm.avg + "p" : "-"}</div>
+      </a>
+    `;
+  }).join("");
+
+  let keyPartHtml = "";
+  if (keyPart && cmp.partsTotal > 0) {
+    const keyShort = getShortPartLabel(keyPart, s);
+    const keyQty = keyPart.qty_in_set || 1;
+    const sharePct = Math.min(100, Math.round((keyPartCost / cmp.partsTotal) * 100));
+    const isViewingKey = item.slug === keyPart.slug;
+    const jumpLink = isViewingKey
+      ? `<a class="mini-btn" href="item.html?slug=${encodeURIComponent(s.slug)}${fromSuffix}">回整套 →</a>`
+      : `<a class="mini-btn" href="item.html?slug=${encodeURIComponent(keyPart.slug)}${fromSuffix}">看最貴件 →</a>`;
+
+    keyPartHtml = `
+      <div class="prime-key-row">
+        <div class="prime-key-info">
+          <span class="prime-key-label">最貴關鍵件</span>
+          <strong class="prime-key-name">${escapeHtml(keyShort)}${keyQty > 1 ? ` ×${keyQty}` : ""}</strong>
+          <span class="prime-key-meta">${keyPartUnitPrice}p（佔散件 ${sharePct}%）</span>
+        </div>
+        ${jumpLink}
+      </div>
+      <div class="prime-share-bar" title="${escapeHtml(keyShort)} 佔整組散件成本 ${sharePct}%">
+        <div class="prime-share-fill" style="width:${sharePct}%;"></div>
+      </div>
+    `;
+  }
+
+  stripEl.innerHTML = `
+    <div class="prime-strip-layout">
+      <div class="prime-strip-left">
+        <div class="prime-strip-head">
+          <span class="prime-strip-label">Prime 套組快速傳送（共 ${cmp.totalUnits} 件部件）</span>
+        </div>
+        <div class="prime-strip-list">
+          ${setNodeHtml}
+          <span class="prime-strip-divider" aria-hidden="true"></span>
+          ${partsNodesHtml}
+        </div>
+      </div>
+
+      <div class="prime-strip-summary">
+        <div class="prime-summary-top">
+          <div class="prime-summary-prices">
+            <span>整套 <strong style="color:var(--gold);">${cmp.setPrice > 0 ? cmp.setPrice + "p" : "-"}</strong></span>
+            <span class="prime-summary-vs">vs</span>
+            <span>散件和 <strong style="color:var(--green);">${cmp.partsTotal > 0 ? cmp.partsTotal + "p" : "-"}</strong></span>
+          </div>
+          <div>${buildPrimeVerdictBadge(cmp)}</div>
+        </div>
+        ${keyPartHtml}
+      </div>
+    </div>
+  `;
+  stripEl.classList.remove("hidden");
 }
 
 function renderDetailTelemetry(item, rankKey) {
   const effectiveKey = (item.has_subtype || item.has_rank) ? rankKey : "max";
-  const m48 = (item._stats["48h"] && item._stats["48h"][effectiveKey]) || item._stats["48h"].max;
   const m90 = (item._stats["90d"] && item._stats["90d"][effectiveKey]) || item._stats["90d"].max;
   const series90d = (item.history && item.history["90d"] && item.history["90d"][effectiveKey]) || [];
 
@@ -64,8 +205,8 @@ function renderDetailTelemetry(item, rankKey) {
     : (PRIME_COMPARE_CATS.has(item.category) ? "Prime" : "一般");
 
   const taxHtml = (typeof item.trading_tax === "number")
-    ? `<div class="tele-val" style="color:var(--gold);">${item.trading_tax.toLocaleString()}</div>`
-    : `<div class="tele-val muted">待同步資料</div>`;
+    ? `<div class="tele-val" style="color:var(--gold);">${item.trading_tax.toLocaleString()}</div><div class="tele-sub">現金（買方支付）</div>`
+    : `<div class="tele-val muted">待同步資料</div><div class="tele-sub">請執行 --meta</div>`;
 
   const maxVol48 = Math.max(item._stats["48h"].max.vol, item._stats["48h"].r0.vol);
   let liqText = "○ 低流動", liqCls = "muted";
@@ -73,24 +214,40 @@ function renderDetailTelemetry(item, rankKey) {
   else if (maxVol48 >= 10) { liqText = "⚡ 高流動"; liqCls = "up"; }
   else if (maxVol48 >= 3) { liqText = "● 中流動"; liqCls = "accent"; }
 
-  let longTrendCls = "";
-  let longTrendHtml = `<div class="tele-val muted">暫無對照</div>`;
-  if (m48.avg > 0 && m90.avg > 0) {
-    const pct = ((m48.avg - m90.avg) / m90.avg) * 100;
-    if (pct >= 3) {
-      longTrendCls = "trend-up";
-      longTrendHtml = `<div class="tele-val up">▲ 偏高 +${pct.toFixed(1)}%</div>`;
-    } else if (pct <= -3) {
-      longTrendCls = "trend-down";
-      longTrendHtml = `<div class="tele-val down">▼ 偏低 ${pct.toFixed(1)}%</div>`;
-    } else {
-      const sign = pct > 0 ? "+" : "";
-      longTrendHtml = `<div class="tele-val">≈ 持平 ${sign}${pct.toFixed(1)}%</div>`;
-    }
-  }
+  const week1Box = buildTrendTelemetryBox("近 1 週趨勢 (7D)", 7, series90d, m90.avg);
 
-  const week1Box = buildTrendTelemetryBox("近 1 週浮動 (7D)", 7, series90d, m90.avg);
-  const week2Box = buildTrendTelemetryBox("近 2 週浮動 (14D)", 14, series90d, m90.avg);
+  const pm = calcProfitMetrics(item, "48h", effectiveKey);
+  const cpBoxCls = (pm.tier === "s" || pm.tier === "a") ? "trend-up" : "";
+  const cpValCls = (pm.tier === "s" || pm.tier === "a") ? "up" : (pm.tier === "fast" ? "accent" : "muted");
+  const profitBoxHtml = `
+    <div class="tele-box ${cpBoxCls}" title="${pm.reason}">
+      <div class="tele-label">賺錢 CP 值</div>
+      <div class="tele-val ${cpValCls}">${pm.label}</div>
+      <div class="tele-sub">CP ${pm.score} · 日均 ${pm.dailyVol} 筆</div>
+    </div>
+  `;
+
+  let ducatBoxHtml = "";
+  if (item.ducats && item.ducats > 0) {
+    const ratio = getDucatsRatio(item, "48h");
+    const boxCls = ratio >= 10 ? "trend-up" : "";
+    const subText = ratio > 0 ? `每白金換 ${ratio} 杜 (48h)` : "暫無 48h 均價";
+    ducatBoxHtml = `
+      <div class="tele-box ${boxCls}" title="虛空商人杜卡德兌換價值">
+        <div class="tele-label">杜卡德金幣價值</div>
+        <div class="tele-val" style="color:#fbbf24;">${item.ducats} 🪙</div>
+        <div class="tele-sub">${subText}</div>
+      </div>
+    `;
+  } else {
+    ducatBoxHtml = `
+      <div class="tele-box">
+        <div class="tele-label">杜卡德金幣價值</div>
+        <div class="tele-val muted">不可兌換</div>
+        <div class="tele-sub">非虛空商人兌換品</div>
+      </div>
+    `;
+  }
 
   document.getElementById("detailTelemetry").innerHTML = `
     <div class="tele-box">
@@ -107,12 +264,8 @@ function renderDetailTelemetry(item, rankKey) {
       <div class="tele-sub">48h 共 ${maxVol48} 筆</div>
     </div>
     ${week1Box}
-    ${week2Box}
-    <div class="tele-box ${longTrendCls}" title="近 48 小時均價 ${m48.avg}p 對比 90 天長期均價 ${m90.avg}p">
-      <div class="tele-label">48h vs 90天</div>
-      ${longTrendHtml}
-      <div class="tele-sub">90天均 ${m90.avg > 0 ? m90.avg + "p" : "-"}</div>
-    </div>
+    ${profitBoxHtml}
+    ${ducatBoxHtml}
   `;
 }
 
@@ -253,6 +406,8 @@ function renderDetailCompareTab(item) {
   if (item.has_rank) {
     const sp48 = getModSpread(item, "48h");
     const sp90 = getModSpread(item, "90d");
+    const pmMax = calcProfitMetrics(item, "48h", "max");
+    const pmR0 = calcProfitMetrics(item, "48h", "r0");
     container.innerHTML = `
       <div class="subpanel-box">
         <div class="subpanel-title">
@@ -265,6 +420,7 @@ function renderDetailCompareTab(item) {
               <div style="font-weight:700;">0 級 (Rank 0)</div>
               <div style="font-size:0.8rem; color:var(--muted);">48h：<strong style="color:var(--gold);">${sp48.r0Price}p</strong> (${sp48.r0Vol}筆)</div>
               <div style="font-size:0.78rem; color:var(--muted);">90天：${sp90.r0Price}p (${sp90.r0Vol}筆)</div>
+              <div style="font-size:0.76rem; color:var(--teal); margin-top:3px;">CP 評估：${pmR0.label}（${pmR0.score}）</div>
             </div>
           </div>
           <div class="part-mini-card">
@@ -272,6 +428,7 @@ function renderDetailCompareTab(item) {
               <div style="font-weight:700;">滿級 (Rank ${item.max_rank})</div>
               <div style="font-size:0.8rem; color:var(--muted);">48h：<strong style="color:var(--gold);">${sp48.maxPrice}p</strong> (${sp48.maxVol}筆)</div>
               <div style="font-size:0.78rem; color:var(--muted);">90天：${sp90.maxPrice}p (${sp90.maxVol}筆)</div>
+              <div style="font-size:0.76rem; color:var(--teal); margin-top:3px;">CP 評估：${pmMax.label}（${pmMax.score}）</div>
             </div>
           </div>
         </div>
@@ -305,38 +462,57 @@ function renderDetailCompareTab(item) {
 function renderDetailDropsTab(item, wikiUrl) {
   const container = document.getElementById("tabPaneDrops");
 
+  const descTitle = item.category === "relic"
+    ? "遺物內含獎勵一覽"
+    : ((item.category === "arcane" || item.category === "mod") ? "滿級效果說明" : "物品描述");
+
   const descHtml = item.description
     ? `<div class="subpanel-box">
-         <div class="subpanel-title"><span>物品描述</span></div>
-         <p style="font-size:0.9rem; color:#cfd8e2; line-height:1.65;">${item.description}</p>
+         <div class="subpanel-title"><span>${descTitle}</span></div>
+         <p style="font-size:0.9rem; color:#cfd8e2; line-height:1.7; white-space:pre-line;">${escapeHtml(item.description)}</p>
        </div>`
     : "";
 
+  const dropTitle = item.category === "prime_part"
+    ? "對應遺物來源（完整 ~ 光輝機率）"
+    : (PRIME_COMPARE_CATS.has(item.category) ? "各部件主要遺物來源" : "主要掉落來源");
+
   let dropsHtml = "";
   if (Array.isArray(item.drops) && item.drops.length > 0) {
-    const list = item.drops.map(d => `
-      <div class="drop-item-card">
-        <span style="color:var(--text);">${d.location || d[0]}</span>
-        <strong style="color:var(--teal); white-space:nowrap;">${d.chance || d[1] || ""}</strong>
-      </div>
-    `).join("");
+    const list = item.drops.map(d => {
+      const loc = escapeHtml(d.location || d[0] || "");
+      const ch = escapeHtml(d.chance || d[1] || "");
+      return `
+        <div class="drop-item-card">
+          <span style="color:var(--text);">${loc}</span>
+          <strong style="color:var(--teal); white-space:nowrap;">${ch}</strong>
+        </div>
+      `;
+    }).join("");
     dropsHtml = `
       <div class="subpanel-box">
-        <div class="subpanel-title"><span>主要掉落來源</span></div>
+        <div class="subpanel-title">
+          <span>${dropTitle}（顯示前 ${item.drops.length} 項）</span>
+          <a class="mini-btn" href="${wikiUrl}" target="_blank" rel="noopener">完整掉落見官方 Wiki ↗</a>
+        </div>
         <div class="drop-list">${list}</div>
       </div>
     `;
   } else {
+    const isSynced = typeof item.trading_tax === "number" || Array.isArray(item.drops);
+    const emptyMsg = isSynced
+      ? (item.category === "relic"
+          ? "此遺物目前查無常駐任務掉落（可能已進入 Prime 寶庫或僅由 Prime 重生兌換）。"
+          : "此物品查無常駐任務掉落表（可能為集團／NPC 商店兌換、虛空商人、活動限定或入庫品），可點右上角前往官方 Wiki 確認取得方式。")
+      : "目前 <code>data.js</code> 尚未同步交易稅、描述與掉落表。<br/>請在終端機執行 <code>python fetch_data.py --meta</code>（約 5～10 秒）即可完成寫入。";
+
     dropsHtml = `
       <div class="subpanel-box">
         <div class="subpanel-title">
-          <span>掉落來源與物品描述</span>
+          <span>${dropTitle}</span>
           <a class="mini-btn" href="${wikiUrl}" target="_blank" rel="noopener">直接開官方 Wiki 查掉落 ↗</a>
         </div>
-        <div class="drop-placeholder">
-          目前 <code>data.js</code> 尚未寫入交易稅、描述與掉落表。<br/>
-          之後更新 <code>fetch_data.py</code> 跑一次 <code>--meta</code> 就會自動填滿這個區塊！
-        </div>
+        <div class="drop-placeholder">${emptyMsg}</div>
       </div>
     `;
   }
@@ -551,19 +727,22 @@ function initItemPage() {
   const backBtn = document.getElementById("backToRankBtn");
   if (fromCategory) {
     backBtn.href = `ranking.html?cat=${encodeURIComponent(fromCategory)}`;
-    backBtn.textContent = `← 返回${CATEGORY_NAMES[fromCategory]}排行榜`;
+    const backName = fromCategory === "profit" ? CATEGORY_NAMES.profit : `${CATEGORY_NAMES[fromCategory]}排行榜`;
+    backBtn.textContent = `← 返回${backName}`;
     backBtn.classList.remove("hidden");
   }
 
   if (!dataReady) {
     document.getElementById("itemNotFound").textContent = "找不到 data.js，請確認檔案位置！";
     document.getElementById("itemNotFound").classList.remove("hidden");
+    finishPageLoad();
     return;
   }
 
   const item = window.WF_DATA.items.find(it => it.slug === slug);
   if (!item) {
     document.getElementById("itemNotFound").classList.remove("hidden");
+    finishPageLoad();
     return;
   }
 
@@ -583,7 +762,7 @@ function initItemPage() {
 
   const enName = item.en_name || slugToEnglish(item.slug);
   const wikiUrl = buildWikiUrl(item);
-  const updText = item.updated_at ? `更新於 ${item.updated_at.slice(5, 16)}` : "";
+  const updText = item.updated_at ? `最後更新時間 ${formatUpdateTimestamp(item.updated_at)}` : "";
 
   const eraTag = item.category === "relic" ? eraBadgeHtml(item.relic_era) : "";
   const rankPill = item.has_rank ? `<span class="eyebrow-pill">最高等級 R${item.max_rank}</span>` : "";
@@ -594,18 +773,19 @@ function initItemPage() {
     ${updText ? `<span>• ${updText}</span>` : ""}
   `;
 
-  document.getElementById("detailNameZh").textContent = item.name;
-  document.getElementById("detailNameEn").textContent = enName;
+  const nameZhEl = document.getElementById("detailNameZh");
+  const nameEnEl = document.getElementById("detailNameEn");
+  nameZhEl.textContent = item.name;
+  nameEnEl.textContent = enName;
+  nameZhEl.onclick = () => copyTextWithFeedback(item.name, nameZhEl);
+  nameEnEl.onclick = () => copyTextWithFeedback(enName, nameEnEl);
 
-  const bulkHtml = item.bulk_tradable
-    ? `<span class="chip-action bulk-tag">⚡ 可批量交易</span>`
-    : "";
-  document.getElementById("detailQuickLinks").innerHTML = `
-    <a class="chip-action" href="${wikiUrl}" target="_blank" rel="noopener">📖 官方維基 ↗</a>
-    <button class="chip-action" data-copy="${escapeHtml(enName)}" onclick="copyFromBtn(this)">📋 複製英文名</button>
-    <button class="chip-action" data-copy="${escapeHtml(item.name)}" onclick="copyFromBtn(this)">📋 複製中文名</button>
-    ${bulkHtml}
-  `;
+  renderDetailQuickLinks();
+  renderDetailPrimeStrip(item);
+  window.onWatchlistChanged = () => {
+    renderDetailQuickLinks();
+    if (typeof window.refreshNautilus === "function") window.refreshNautilus();
+  };
 
   document.getElementById("detailWfmLink").href = item.url;
 
@@ -644,6 +824,9 @@ function initItemPage() {
     chartRank = "max";
   }
 
+  initCustomSelects();
+  refreshCustomSelect(rankSelect);
+
   renderDetailTelemetry(item, chartRank);
   renderDetailKpi(item);
   renderDetailCompareTab(item);
@@ -654,6 +837,7 @@ function initItemPage() {
   const tabParam = params.get("tab");
   const initialTab = ["chart", "compare", "drops"].includes(tabParam) ? tabParam : "chart";
   switchDetailTab(initialTab);
+  finishPageLoad();
 }
 
 initItemPage();

@@ -8,7 +8,7 @@ import requests
 
 # 指令模式：
 #   python fetch_data.py           -> 預設 --smart（中高流動 >= 3 筆每日更新、低流動假日更新、自動補齊遺物精煉分層）
-#   python fetch_data.py --meta    -> 只花 3 秒！不重抓價格，立刻補齊全部 Mod 稀有度與遺物紀元
+#   python fetch_data.py --meta    -> 約 5~10 秒！不重抓價格，立刻補齊交易稅、掉落表、描述、稀有度、遺物紀元與杜卡德金幣
 #   python fetch_data.py --relics  -> 只更新所有遺物的 4 階精煉價格（完整/優良/無瑕/光輝，約 4 分鐘）
 #   python fetch_data.py --all     -> 全站全部強制重抓
 #   python fetch_data.py --resume  -> 只補未抓過的新物品
@@ -29,66 +29,261 @@ HEADERS = {
 }
 
 RARITY_SET = {"common", "uncommon", "rare", "legendary"}
+RELIC_TIER_RE = re.compile(r"^(.*?Relic)\s*\((Intact|Exceptional|Flawless|Radiant)\)$", re.IGNORECASE)
 
 def norm_key(text):
     return re.sub(r"[^a-z0-9]+", "_", (text or "").lower().replace("&", "and")).strip("_")
 
+def clean_wf_text(text):
+    if not text:
+        return ""
+    s = re.sub(r"<[^>]+>", "", str(text))
+    s = s.replace("\r\n", "\n").replace("\r", "\n")
+    s = re.sub(r"[ \t]+", " ", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+def fmt_pct(val):
+    if not isinstance(val, (int, float)) or val <= 0:
+        return ""
+    pct = val * 100.0 if val <= 1.0 else float(val)
+    return f"{pct:.2f}".rstrip("0").rstrip(".") + "%"
+
+def extract_wfcd_desc(obj):
+    level_stats = obj.get("levelStats")
+    if isinstance(level_stats, list) and level_stats:
+        last = level_stats[-1]
+        if isinstance(last, dict) and isinstance(last.get("stats"), list):
+            lines = [clean_wf_text(s) for s in last["stats"] if clean_wf_text(s)]
+            if lines:
+                return "\n".join(lines)
+    return clean_wf_text(obj.get("description") or "")
+
+def pack_drops(raw_drops, limit=12):
+    """整理掉落表：合併同遺物四階精煉機率、去重、依機率由高到低取前 N 筆"""
+    if not isinstance(raw_drops, list) or not raw_drops:
+        return []
+
+    relic_groups = {}   # base_relic -> [min_pct, max_pct]
+    normal_groups = {}  # location -> [max_pct, fallback_text]
+
+    for d in raw_drops:
+        if not isinstance(d, dict):
+            continue
+        loc = clean_wf_text(d.get("location") or "")
+        if not loc:
+            continue
+        raw_ch = d.get("chance")
+        pct = 0.0
+        if isinstance(raw_ch, (int, float)) and raw_ch > 0:
+            pct = raw_ch * 100.0 if raw_ch <= 1.0 else float(raw_ch)
+
+        m = RELIC_TIER_RE.match(loc)
+        if m:
+            base = m.group(1).strip()
+            if base not in relic_groups:
+                relic_groups[base] = [pct, pct]
+            else:
+                if pct > 0 and (relic_groups[base][0] == 0 or pct < relic_groups[base][0]):
+                    relic_groups[base][0] = pct
+                if pct > relic_groups[base][1]:
+                    relic_groups[base][1] = pct
+        else:
+            fallback = d.get("rarity") or ""
+            if loc not in normal_groups or pct > normal_groups[loc][0]:
+                normal_groups[loc] = [pct, fallback]
+
+    rows = []
+    for base, (min_p, max_p) in relic_groups.items():
+        if max_p > 0:
+            if min_p > 0 and abs(max_p - min_p) >= 0.05:
+                ch_str = f"{fmt_pct(min_p)} ~ {fmt_pct(max_p)}"
+            else:
+                ch_str = fmt_pct(max_p)
+        else:
+            ch_str = ""
+        rows.append((max_p, base, ch_str))
+
+    for loc, (max_p, fallback) in normal_groups.items():
+        ch_str = fmt_pct(max_p) if max_p > 0 else fallback
+        rows.append((max_p, loc, ch_str))
+
+    rows.sort(key=lambda x: (-x[0], x[1]))
+    return [[loc, ch_str] for _, loc, ch_str in rows[:limit]]
+
+def build_relic_rewards_desc(rewards):
+    if not isinstance(rewards, list) or not rewards:
+        return ""
+    rare, uncommon, common = [], [], []
+    seen = set()
+    for r in rewards:
+        if not isinstance(r, dict):
+            continue
+        item_name = clean_wf_text((r.get("item") or {}).get("name") or "")
+        if not item_name or item_name in seen:
+            continue
+        seen.add(item_name)
+        ch = r.get("chance") or 0
+        pct = ch * 100.0 if (isinstance(ch, (int, float)) and 0 < ch <= 1.0) else float(ch or 0)
+        if 0 < pct <= 5.0:
+            rare.append(item_name)
+        elif 5.0 < pct <= 15.0:
+            uncommon.append(item_name)
+        else:
+            common.append(item_name)
+
+    parts = []
+    if rare:
+        parts.append("金（稀有）：" + "、".join(rare))
+    if uncommon:
+        parts.append("銀（罕見）：" + "、".join(uncommon))
+    if common:
+        parts.append("銅（普通）：" + "、".join(common))
+    return "\n".join(parts)
+
 def fetch_wfcd_metadata():
-    """從 WFCD 讀取賦能稀有度、Mod 稀有度與 Prime 雙部件 (x2) 數量"""
-    arcane_by_ref, arcane_by_name = {}, {}
-    mod_by_ref, mod_by_name = {}, {}
-    part_qty_map = {}
+    """從 WFCD 讀取賦能/Mod 稀有度、物品效果描述、掉落表與 Prime 部件數量"""
+    meta = {
+        "arcane_rarity_ref": {},
+        "arcane_rarity_name": {},
+        "mod_rarity_ref": {},
+        "mod_rarity_name": {},
+        "part_qty": {},
+        "desc_ref": {},
+        "desc_name": {},
+        "drops_ref": {},
+        "drops_name": {},
+        "part_drops": {},
+        "set_drops": {},
+        "relic_drops": {},
+        "relic_desc": {},
+    }
 
     base = "https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json"
 
-    print("  - 正在讀取賦能稀有度對照表...")
+    def record_info(obj, is_arcane=False, is_mod=False):
+        ref = obj.get("uniqueName") or ""
+        name_l = (obj.get("name") or "").strip().lower()
+        rar = (obj.get("rarity") or "").lower()
+        desc = extract_wfcd_desc(obj)
+        drops = pack_drops(obj.get("drops"), limit=12)
+
+        if rar in RARITY_SET:
+            if is_arcane:
+                if ref:
+                    meta["arcane_rarity_ref"][ref] = rar
+                if name_l:
+                    meta["arcane_rarity_name"][name_l] = rar
+            elif is_mod:
+                if ref:
+                    meta["mod_rarity_ref"][ref] = rar
+                if name_l:
+                    meta["mod_rarity_name"][name_l] = rar
+
+        if desc:
+            if ref and ref not in meta["desc_ref"]:
+                meta["desc_ref"][ref] = desc
+            if name_l and name_l not in meta["desc_name"]:
+                meta["desc_name"][name_l] = desc
+
+        if drops:
+            if ref and ref not in meta["drops_ref"]:
+                meta["drops_ref"][ref] = drops
+            if name_l and name_l not in meta["drops_name"]:
+                meta["drops_name"][name_l] = drops
+
+    print("  - 正在讀取賦能資料（稀有度 / 效果 / 掉落）...")
     try:
-        r = requests.get(f"{base}/Arcanes.json", timeout=15)
+        r = requests.get(f"{base}/Arcanes.json", timeout=20)
         if r.ok:
             for a in r.json():
-                rar = (a.get("rarity") or "").lower()
-                if rar in RARITY_SET:
-                    if a.get("uniqueName"):
-                        arcane_by_ref[a["uniqueName"]] = rar
-                    if a.get("name"):
-                        arcane_by_name[a["name"].strip().lower()] = rar
+                record_info(a, is_arcane=True)
     except Exception as e:
         print(f"    [提示] 無法連線 WFCD 賦能表：{e}")
 
-    print("  - 正在讀取全站 Mod 稀有度對照表...")
+    print("  - 正在讀取全站 Mod 資料（稀有度 / 效果 / 掉落）...")
     try:
-        r = requests.get(f"{base}/Mods.json", timeout=20)
+        r = requests.get(f"{base}/Mods.json", timeout=25)
         if r.ok:
             for m in r.json():
-                rar = (m.get("rarity") or "").lower()
-                if rar in RARITY_SET:
-                    if m.get("uniqueName"):
-                        mod_by_ref[m["uniqueName"]] = rar
-                    if m.get("name"):
-                        mod_by_name[m["name"].strip().lower()] = rar
+                record_info(m, is_mod=True)
     except Exception as e:
         print(f"    [提示] 無法連線 WFCD Mod 表：{e}")
 
-    print("  - 正在讀取 Prime 裝備部件數量表 (含 x2 雙持/雙刃)...")
-    for fname in ["Primary.json", "Secondary.json", "Melee.json", "Arch-Gun.json", "Arch-Melee.json"]:
+    print("  - 正在讀取戰甲 / 武器 / 同伴與 Prime 部件掉落表...")
+    equip_files = [
+        "Warframes.json",
+        "Primary.json",
+        "Secondary.json",
+        "Melee.json",
+        "Arch-Gun.json",
+        "Arch-Melee.json",
+        "Sentinels.json",
+        "Archwing.json",
+    ]
+    for fname in equip_files:
         try:
-            r = requests.get(f"{base}/{fname}", timeout=15)
+            r = requests.get(f"{base}/{fname}", timeout=20)
             if not r.ok:
                 continue
             for w in r.json():
+                record_info(w)
                 w_name = w.get("name", "")
-                if "Prime" not in w_name:
-                    continue
                 w_key = norm_key(w_name)
+                is_prime = "Prime" in w_name
+                set_drop_rows = []
+
                 for comp in w.get("components", []):
                     c_name = comp.get("name", "")
+                    c_ref = comp.get("uniqueName") or ""
                     qty = comp.get("itemCount", 1)
-                    if c_name and isinstance(qty, int) and qty > 0:
-                        part_qty_map[(w_key, norm_key(c_name))] = qty
-        except Exception:
-            pass
+                    c_drops = pack_drops(comp.get("drops"), limit=10)
 
-    return arcane_by_ref, arcane_by_name, mod_by_ref, mod_by_name, part_qty_map
+                    if c_ref and c_drops and c_ref not in meta["drops_ref"]:
+                        meta["drops_ref"][c_ref] = c_drops
+
+                    if is_prime and c_name:
+                        c_key = norm_key(c_name)
+                        if isinstance(qty, int) and qty > 0:
+                            meta["part_qty"][(w_key, c_key)] = qty
+                        if c_drops:
+                            meta["part_drops"][(w_key, c_key)] = c_drops
+                            for loc, ch_str in c_drops[:2]:
+                                set_drop_rows.append([f"[{c_name}] {loc}", ch_str])
+
+                if is_prime and set_drop_rows:
+                    meta["set_drops"][w_key] = set_drop_rows[:12]
+        except Exception as e:
+            print(f"    [提示] 讀取 {fname} 失敗：{e}")
+
+    print("  - 正在讀取遺物掉落與獎勵內容表...")
+    try:
+        r = requests.get(f"{base}/Relics.json", timeout=35)
+        if r.ok:
+            for rel in r.json():
+                r_name = (rel.get("name") or "").strip()
+                if not r_name.endswith(" Intact"):
+                    continue
+                base_key = norm_key(r_name[:-len(" Intact")])
+                r_drops = pack_drops(rel.get("drops"), limit=12)
+                if r_drops:
+                    meta["relic_drops"][base_key] = r_drops
+                r_desc = build_relic_rewards_desc(rel.get("rewards"))
+                if r_desc:
+                    meta["relic_desc"][base_key] = r_desc
+    except Exception as e:
+        print(f"    [提示] 無法連線 WFCD 遺物表：{e}")
+
+    print("  - 正在讀取其他雜項掉落表...")
+    try:
+        r = requests.get(f"{base}/Misc.json", timeout=25)
+        if r.ok:
+            for obj in r.json():
+                record_info(obj)
+    except Exception as e:
+        print(f"    [提示] 無法連線 WFCD 雜項表：{e}")
+
+    return meta
 
 def classify_item(item):
     tags = set(item.get("tags", []))
@@ -122,21 +317,22 @@ def resolve_relic_era(slug, cat):
             return era
     return "other"
 
-def resolve_rarity(item, cat, arcane_by_ref, arcane_by_name, mod_by_ref, mod_by_name):
+def resolve_rarity(item, cat, meta):
     ref = item.get("gameRef", "")
-    en_name = (item.get("i18n", {}).get("en", {}).get("name") or "").strip().lower()
+    en_name = ((item.get("i18n") or {}).get("en") or {}).get("name") or ""
+    en_l = en_name.strip().lower()
 
     if cat == "arcane":
-        if ref in arcane_by_ref:
-            return arcane_by_ref[ref]
-        if en_name in arcane_by_name:
-            return arcane_by_name[en_name]
+        if ref in meta["arcane_rarity_ref"]:
+            return meta["arcane_rarity_ref"][ref]
+        if en_l in meta["arcane_rarity_name"]:
+            return meta["arcane_rarity_name"][en_l]
 
     if cat == "mod":
-        if ref in mod_by_ref:
-            return mod_by_ref[ref]
-        if en_name in mod_by_name:
-            return mod_by_name[en_name]
+        if ref in meta["mod_rarity_ref"]:
+            return meta["mod_rarity_ref"][ref]
+        if en_l in meta["mod_rarity_name"]:
+            return meta["mod_rarity_name"][en_l]
 
     direct = (item.get("rarity") or "").lower()
     if direct in RARITY_SET:
@@ -153,9 +349,9 @@ def resolve_rarity(item, cat, arcane_by_ref, arcane_by_name, mod_by_ref, mod_by_
         return "legendary"
     return ""
 
-def resolve_prime_meta(slug, cat, all_set_slugs, part_qty_map):
+def resolve_prime_meta(slug, cat, all_set_slugs, meta):
     if cat != "prime_part":
-        return "", 1
+        return "", 1, "", ""
 
     set_slug, prefix, suffix = "", "", ""
     if slug.startswith("kavasa_prime_"):
@@ -171,6 +367,7 @@ def resolve_prime_meta(slug, cat, all_set_slugs, part_qty_map):
             set_slug = candidate
 
     qty = 1
+    matched_comp_key = ""
     if prefix and suffix:
         candidates = [suffix]
         if suffix.endswith("_blueprint") and suffix != "blueprint":
@@ -179,11 +376,92 @@ def resolve_prime_meta(slug, cat, all_set_slugs, part_qty_map):
             candidates.append(c + "s")
             candidates.append(c.rstrip("s"))
         for c in candidates:
-            if (prefix, c) in part_qty_map:
-                qty = part_qty_map[(prefix, c)]
+            if (prefix, c) in meta["part_qty"]:
+                qty = meta["part_qty"][(prefix, c)]
+                matched_comp_key = c
                 break
+        if not matched_comp_key:
+            for c in candidates:
+                if (prefix, c) in meta["part_drops"]:
+                    matched_comp_key = c
+                    break
 
-    return set_slug, qty
+    return set_slug, qty, prefix, matched_comp_key
+
+def resolve_trading_tax(item, cat, rarity, set_total_parts):
+    api_tax = item.get("tradingTax")
+    if isinstance(api_tax, (int, float)) and api_tax >= 0:
+        return int(api_tax)
+
+    slug = item.get("slug", "")
+    if cat == "mod":
+        if rarity == "legendary" or slug.startswith("primed_") or slug.startswith("archon_"):
+            return 1000000
+        if rarity == "rare":
+            return 8000
+        if rarity == "uncommon":
+            return 4000
+        return 2000
+
+    if cat == "arcane":
+        if rarity == "legendary":
+            return 100000
+        if rarity == "rare":
+            return 8000
+        if rarity == "uncommon":
+            return 4000
+        return 2000
+
+    if cat in ("warframe", "weapon", "companion"):
+        return max(1, set_total_parts) * 2000
+
+    return 2000
+
+def resolve_desc_and_drops(item, cat, prefix, comp_key, meta):
+    slug = item.get("slug", "")
+    ref = item.get("gameRef", "")
+    i18n = item.get("i18n") or {}
+    en_info = i18n.get("en") or {}
+    zh_info = i18n.get("zh-hant") or {}
+    en_name = (en_info.get("name") or "").strip()
+    en_l = en_name.lower()
+
+    # 1. 描述（優先中文，否則取 WFCD 效果／獎勵內容）
+    desc = clean_wf_text(zh_info.get("description") or "")
+    if not desc and cat == "relic":
+        r_key = slug[:-len("_relic")] if slug.endswith("_relic") else slug
+        desc = meta["relic_desc"].get(r_key, "")
+    if not desc and ref in meta["desc_ref"]:
+        desc = meta["desc_ref"][ref]
+    if not desc and en_l in meta["desc_name"]:
+        desc = meta["desc_name"][en_l]
+    if not desc and en_l.endswith(" set"):
+        desc = meta["desc_name"].get(en_l[:-4].strip(), "")
+    if not desc:
+        desc = clean_wf_text(en_info.get("description") or "")
+
+    # 2. 掉落來源
+    drops = []
+    if cat == "relic":
+        r_key = slug[:-len("_relic")] if slug.endswith("_relic") else slug
+        drops = meta["relic_drops"].get(r_key, [])
+    elif cat == "prime_part":
+        if ref in meta["drops_ref"]:
+            drops = meta["drops_ref"][ref]
+        elif prefix and comp_key and (prefix, comp_key) in meta["part_drops"]:
+            drops = meta["part_drops"][(prefix, comp_key)]
+    elif cat in ("warframe", "weapon", "companion"):
+        base_key = slug[:-len("_set")] if slug.endswith("_set") else slug
+        drops = meta["set_drops"].get(base_key, [])
+    else:
+        if ref in meta["drops_ref"]:
+            drops = meta["drops_ref"][ref]
+        elif en_l in meta["drops_name"]:
+            drops = meta["drops_name"][en_l]
+        elif en_l.endswith(" set"):
+            drops = meta["drops_name"].get(en_l[:-4].strip(), [])
+
+    return en_name, desc, drops
 
 def rd(val):
     return round(val, 1) if isinstance(val, (int, float)) else None
@@ -246,7 +524,6 @@ def parse_age_hours(ts_str, now_dt):
         return 9999.0
 
 def should_refresh_smart(cached, cat, now_dt):
-    # 遺物若尚未升級為 4 階精煉分層，優先納入更新
     if cat == "relic" and "has_subtype" not in cached:
         return True, "relic_upgrade"
 
@@ -292,6 +569,25 @@ def save_data(results_map):
     with open("data.js", "w", encoding="utf-8") as f:
         f.write("window.WF_DATA = " + json.dumps(output, ensure_ascii=False, separators=(",", ":")) + ";\n")
 
+def apply_meta_fields(target, cat, rarity, en_name, relic_era, set_slug, qty_in_set, ducats, trading_tax, bulk_tradable, desc, drops):
+    target["category"] = cat
+    target["rarity"] = rarity
+    if en_name:
+        target["en_name"] = en_name
+    if relic_era:
+        target["relic_era"] = relic_era
+    if set_slug:
+        target["set_slug"] = set_slug
+        target["qty_in_set"] = qty_in_set
+    if ducats:
+        target["ducats"] = ducats
+    target["trading_tax"] = trading_tax
+    if bulk_tradable:
+        target["bulk_tradable"] = True
+    if desc:
+        target["description"] = desc
+    target["drops"] = drops
+
 def main():
     now_dt = datetime.now()
     is_weekend = now_dt.weekday() in (5, 6)
@@ -304,26 +600,43 @@ def main():
     resp.raise_for_status()
     all_items = resp.json().get("data", [])
 
-    arcane_by_ref, arcane_by_name, mod_by_ref, mod_by_name, part_qty_map = fetch_wfcd_metadata()
+    meta = fetch_wfcd_metadata()
     all_set_slugs = {
         it.get("slug", "")
         for it in all_items
         if it.get("slug", "").endswith("_set") and "prime" in it.get("tags", [])
     }
 
+    # 預先計算每個 Prime 套組總部件數（供精準計算整套交易稅）
+    set_part_counts = {}
+    for it in all_items:
+        c = classify_item(it)
+        if c == "prime_part":
+            s_slug, qty, _, _ = resolve_prime_meta(it.get("slug", ""), c, all_set_slugs, meta)
+            if s_slug:
+                set_part_counts[s_slug] = set_part_counts.get(s_slug, 0) + qty
+
     existing_map = load_existing()
     results_map = {}
     todo_list = []
     tier_counts = {"new": 0, "relic_upgrade": 0, "active": 0, "low": 0, "skipped": 0}
+    drops_filled = 0
 
     for item in all_items:
         cat = classify_item(item)
         if not cat:
             continue
         slug = item.get("slug", "")
-        rarity = resolve_rarity(item, cat, arcane_by_ref, arcane_by_name, mod_by_ref, mod_by_name)
+        rarity = resolve_rarity(item, cat, meta)
         relic_era = resolve_relic_era(slug, cat)
-        set_slug, qty_in_set = resolve_prime_meta(slug, cat, all_set_slugs, part_qty_map)
+        set_slug, qty_in_set, prefix, comp_key = resolve_prime_meta(slug, cat, all_set_slugs, meta)
+        ducats = item.get("ducats") or 0
+        trading_tax = resolve_trading_tax(item, cat, rarity, set_part_counts.get(slug, 4))
+        bulk_tradable = bool(item.get("bulkTradable"))
+        en_name, desc, drops = resolve_desc_and_drops(item, cat, prefix, comp_key, meta)
+        if drops:
+            drops_filled += 1
+
         cached = existing_map.get(slug)
 
         if MODE == "--meta":
@@ -352,23 +665,26 @@ def main():
 
         if not need_refresh:
             if cached:
-                cached["category"] = cat
-                cached["rarity"] = rarity
-                if relic_era:
-                    cached["relic_era"] = relic_era
-                if set_slug:
-                    cached["set_slug"] = set_slug
-                    cached["qty_in_set"] = qty_in_set
+                apply_meta_fields(
+                    cached, cat, rarity, en_name, relic_era,
+                    set_slug, qty_in_set, ducats, trading_tax,
+                    bulk_tradable, desc, drops
+                )
                 results_map[slug] = cached
             tier_counts["skipped"] += 1
         else:
             if cached:
-                cached["category"] = cat
-                cached["rarity"] = rarity
-                if relic_era:
-                    cached["relic_era"] = relic_era
+                apply_meta_fields(
+                    cached, cat, rarity, en_name, relic_era,
+                    set_slug, qty_in_set, ducats, trading_tax,
+                    bulk_tradable, desc, drops
+                )
                 results_map[slug] = cached
-            todo_list.append((priority_vol, cat, item, rarity, relic_era, set_slug, qty_in_set))
+            todo_list.append((
+                priority_vol, cat, item, rarity, relic_era,
+                set_slug, qty_in_set, ducats, trading_tax,
+                bulk_tradable, en_name, desc, drops
+            ))
             tier_counts[tier] += 1
 
     todo_list.sort(key=lambda x: x[0], reverse=True)
@@ -377,28 +693,32 @@ def main():
     print(
         f"\n2. 排程統計：本次需抓取 {todo_count} 筆"
         f"（新物品 {tier_counts['new']} / 遺物精煉補抓 {tier_counts['relic_upgrade']} / 中高流動 {tier_counts['active']} / 低流動 {tier_counts['low']}）"
-        f"，保留既有 {tier_counts['skipped']} 筆。"
+        f"，保留既有 {tier_counts['skipped']} 筆（已比對掉落表 {drops_filled} 件）。"
     )
 
     if todo_count == 0:
         save_data(results_map)
-        print("完成！已更新所有物品的稀有度與分類屬性到 data.js。")
+        print("完成！已將交易稅、掉落表、效果描述與杜卡德全部同步到 data.js。")
         return
 
     est_min = round(todo_count * 0.38 / 60, 1)
     print(f"預估耗時約 {est_min} 分鐘（依成交量由高到低執行，每 {AUTOSAVE_EVERY} 筆自動存檔）...\n")
 
     try:
-        for idx, (_, cat, item, rarity, relic_era, set_slug, qty_in_set) in enumerate(todo_list, start=1):
+        for idx, (
+            _, cat, item, rarity, relic_era,
+            set_slug, qty_in_set, ducats, trading_tax,
+            bulk_tradable, en_name, desc, drops
+        ) in enumerate(todo_list, start=1):
             slug = item.get("slug", "")
             max_rank = item.get("maxRank") or 0
             has_rank = max_rank > 0
             has_subtype = False
 
-            i18n = item.get("i18n", {})
+            i18n = item.get("i18n") or {}
             zh_info = i18n.get("zh-hant") or i18n.get("en") or {}
             name = zh_info.get("name", slug)
-            thumb = zh_info.get("thumb") or i18n.get("en", {}).get("thumb", "")
+            thumb = zh_info.get("thumb") or (i18n.get("en") or {}).get("thumb", "")
 
             try:
                 stats_48h, stats_90d = fetch_stats_with_retry(session, slug)
@@ -419,7 +739,6 @@ def main():
                     flaw_90 = [s for s in stats_90d if s.get("subtype") == "flawless"]
                     rad_90 = [s for s in stats_90d if s.get("subtype") == "radiant"]
 
-                    # 遺物對應：r0 = 完整(Intact), max = 光輝(Radiant)
                     price_r0, vol_r0 = calc_weighted_avg(intact_48)
                     price_max, vol_max = calc_weighted_avg(rad_48)
                     history = {
@@ -479,10 +798,11 @@ def main():
             }
             if cat == "relic":
                 entry["has_subtype"] = has_subtype
-                entry["relic_era"] = relic_era
-            if set_slug:
-                entry["set_slug"] = set_slug
-                entry["qty_in_set"] = qty_in_set
+            apply_meta_fields(
+                entry, cat, rarity, en_name, relic_era,
+                set_slug, qty_in_set, ducats, trading_tax,
+                bulk_tradable, desc, drops
+            )
 
             results_map[slug] = entry
             if has_subtype:

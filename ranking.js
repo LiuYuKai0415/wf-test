@@ -5,6 +5,8 @@ let totalPages = 1;
 let expandedRows = new Set();
 
 const timeRangeEl = document.getElementById("timeRange");
+const profitTypeGroupEl = document.getElementById("profitTypeGroup");
+const profitTypeFilterEl = document.getElementById("profitTypeFilter");
 const rarityGroupEl = document.getElementById("rarityGroup");
 const rarityLabelEl = document.getElementById("rarityLabel");
 const rarityFilterEl = document.getElementById("rarityFilter");
@@ -30,7 +32,11 @@ function buildItemPageUrl(slug, rankKey) {
 }
 
 function goItem(slug, rankKey) {
-  window.location.href = buildItemPageUrl(slug, rankKey);
+  navigateTo(buildItemPageUrl(slug, rankKey));
+}
+
+function getEffectiveSubCat() {
+  return currentCategory === "profit" ? profitTypeFilterEl.value : currentCategory;
 }
 
 function updateRankModeDropdown(cat) {
@@ -52,6 +58,28 @@ function updateRankModeDropdown(cat) {
       <option value="r0">0 級均價 (Rank 0)</option>
     `;
   }
+  refreshCustomSelect(rankModeEl);
+}
+
+function syncSubFiltersVisibility() {
+  const effCat = getEffectiveSubCat();
+  const showRarity = (effCat === "arcane" || effCat === "mod");
+  rarityGroupEl.classList.toggle("hidden", !showRarity);
+  if (showRarity) {
+    rarityLabelEl.textContent = effCat === "arcane" ? "賦能稀有度" : "Mod 稀有度";
+  } else {
+    rarityFilterEl.value = "all";
+    refreshCustomSelect(rarityFilterEl);
+  }
+
+  const showEra = (effCat === "relic");
+  eraGroupEl.classList.toggle("hidden", !showEra);
+  if (!showEra) {
+    eraFilterEl.value = "all";
+    refreshCustomSelect(eraFilterEl);
+  }
+
+  updateRankModeDropdown(effCat);
 }
 
 function updateSortOptions(cat) {
@@ -63,6 +91,20 @@ function updateSortOptions(cat) {
     { val: "name_asc", text: "名稱：A → Z（同系列集中）" },
     { val: "name_desc", text: "名稱：Z → A" },
   ];
+  if (cat === "profit") {
+    options.unshift(
+      { val: "cp_desc", text: "賺錢 CP 值：價量綜合推薦" },
+      { val: "turnover_desc", text: "市場總交易額：均價 × 成交量" }
+    );
+  } else if (cat === "ducats" || cat === "prime_part") {
+    options.unshift(
+      { val: "ducats_ratio_desc", text: "杜卡德 CP 值：每白金換最多" },
+      { val: "ducats_desc", text: "杜卡德價值：由高到低" }
+    );
+  }
+  if (cat === "arcane" || cat === "mod") {
+    options.push({ val: "cp_desc", text: "賺錢 CP 值：價量綜合推薦" });
+  }
   if (PRIME_COMPARE_CATS.has(cat)) {
     options.push(
       { val: "save_parts_desc", text: "比價：分開收省最多" },
@@ -75,7 +117,11 @@ function updateSortOptions(cat) {
   }
 
   sortByEl.innerHTML = options.map(o => `<option value="${o.val}">${o.text}</option>`).join("");
-  sortByEl.value = options.some(o => o.val === prev) ? prev : "price_desc";
+  if (cat === "profit") sortByEl.value = "cp_desc";
+  else if (cat === "ducats") sortByEl.value = "ducats_ratio_desc";
+  else sortByEl.value = options.some(o => o.val === prev) ? prev : "price_desc";
+
+  refreshCustomSelect(sortByEl);
 }
 
 function changePage(delta) {
@@ -181,24 +227,30 @@ function renderTable() {
   const sortBy = sortByEl.value;
   const sanityMode = sanityFilterEl.value;
   const minVol = Number(minVolEl.value);
-  const rarity = (currentCategory === "arcane" || currentCategory === "mod") ? rarityFilterEl.value : "all";
-  const era = currentCategory === "relic" ? eraFilterEl.value : "all";
+  const profitType = currentCategory === "profit" ? profitTypeFilterEl.value : "all";
+  const effCat = getEffectiveSubCat();
+  const rarity = (effCat === "arcane" || effCat === "mod") ? rarityFilterEl.value : "all";
+  const era = effCat === "relic" ? eraFilterEl.value : "all";
   const keyword = tableSearchInputEl.value.trim().toLowerCase();
 
   const isPrimeCat = PRIME_COMPARE_CATS.has(currentCategory);
   const isModCat = currentCategory === "mod";
   const isRelicCat = currentCategory === "relic";
-  const showCompareCol = isPrimeCat || isModCat || isRelicCat;
+  const isDucatCat = currentCategory === "ducats";
+  const isProfitCat = currentCategory === "profit";
+  const showCompareCol = isPrimeCat || isModCat || isRelicCat || isDucatCat || isProfitCat;
   const colCount = showCompareCol ? 7 : 6;
 
   compareColHeaderEl.classList.toggle("hidden", !showCompareCol);
   if (isPrimeCat) compareColHeaderEl.textContent = "散件 vs 整套比價";
   else if (isModCat) compareColHeaderEl.textContent = "0等 vs 滿等價差";
   else if (isRelicCat) compareColHeaderEl.textContent = "完整 vs 光輝價差";
+  else if (isDucatCat) compareColHeaderEl.textContent = "杜卡德 CP 值";
+  else if (isProfitCat) compareColHeaderEl.textContent = "賺錢 CP 評估";
 
-  if (isRelicCat) {
+  if (effCat === "relic") {
     document.getElementById("priceColHeader").textContent = (mode === "max" ? "光輝 " : "完整 ") + rangeText + " 均價";
-  } else if (NO_RANK_CATS.has(currentCategory)) {
+  } else if (NO_RANK_CATS.has(effCat)) {
     document.getElementById("priceColHeader").textContent = `${rangeText} 均價`;
   } else {
     document.getElementById("priceColHeader").textContent = (mode === "max" ? "滿級 " : "0 級 ") + rangeText + " 均價";
@@ -209,11 +261,22 @@ function renderTable() {
   let filtered = [];
 
   for (const item of items) {
-    if (currentCategory !== "all" && item.category !== currentCategory) continue;
+    if (currentCategory === "watchlist") {
+      if (!isSaved(item.slug)) continue;
+    } else if (currentCategory === "ducats") {
+      if (!item.ducats || item.ducats <= 0) continue;
+    } else if (currentCategory === "profit") {
+      if (profitType !== "all" && item.category !== profitType) continue;
+    } else if (currentCategory !== "all" && item.category !== currentCategory) {
+      continue;
+    }
+
     if (rarity !== "all" && item.rarity !== rarity) continue;
     if (era !== "all" && item.relic_era !== era) continue;
 
-    const m = getMetric(item, range, mode);
+    // 賺錢 CP 榜選「全部」時，遺物自動以完整(Intact)為基準更符合真實行情
+    const itemMode = (isProfitCat && profitType === "all" && item.has_subtype) ? "r0" : mode;
+    const m = getMetric(item, range, itemMode);
     if (m.vol < minVol) continue;
 
     if (keyword) {
@@ -222,22 +285,30 @@ function renderTable() {
       if (!matchName && !matchSlug) continue;
     }
 
-    const sanity = evaluatePriceSanity(item, mode, range);
+    const sanity = evaluatePriceSanity(item, itemMode, range);
     if (sanity.suspect) blockedCount += 1;
 
     if (sanityMode === "hide" && sanity.suspect) continue;
     if (sanityMode === "only_suspect" && !sanity.suspect) continue;
 
-    filtered.push({ item, metric: m, sanity });
+    filtered.push({ item, metric: m, sanity, itemMode });
   }
 
   filtered.sort((a, b) => {
     const pA = a.metric.avg, pB = b.metric.avg;
     const vA = a.metric.vol, vB = b.metric.vol;
 
+    if (sortBy === "cp_desc") {
+      return calcProfitMetrics(b.item, range, b.itemMode).score - calcProfitMetrics(a.item, range, a.itemMode).score;
+    }
+    if (sortBy === "turnover_desc") {
+      return calcProfitMetrics(b.item, range, b.itemMode).turnover - calcProfitMetrics(a.item, range, a.itemMode).turnover;
+    }
     if (sortBy === "price_desc") return pB - pA;
     if (sortBy === "price_asc") return pA - pB;
     if (sortBy === "vol_desc") return vB - vA;
+    if (sortBy === "ducats_ratio_desc") return getDucatsRatio(b.item, range) - getDucatsRatio(a.item, range);
+    if (sortBy === "ducats_desc") return (b.item.ducats || 0) - (a.item.ducats || 0);
     if (sortBy === "name_asc") return (a.item.slug || "").localeCompare(b.item.slug || "");
     if (sortBy === "name_desc") return (b.item.slug || "").localeCompare(a.item.slug || "");
 
@@ -291,37 +362,36 @@ function renderTable() {
     return;
   }
 
-  tableBodyEl.innerHTML = pageRows.map(({ item, metric, sanity }, idx) => {
+  tableBodyEl.innerHTML = pageRows.map(({ item, metric, sanity, itemMode }, idx) => {
     const rank = startIdx + idx + 1;
     const rankClass = (sortBy.startsWith("name") ? "" : (rank <= 3 ? `rank-${rank}` : ""));
     const mainPrice = metric.avg;
     const mainVol = metric.vol;
 
     let subText = item.has_rank
-      ? `最高等級 R${item.max_rank}`
+      ? `${CATEGORY_NAMES[item.category] || ""} ｜ 最高等級 R${item.max_rank}`
       : (CATEGORY_NAMES[item.category] || "無等級");
     if (item.category === "prime_part") {
       const qtyNote = item.qty_in_set > 1 ? ` ｜ 整套需 ×${item.qty_in_set}` : "";
-      subText = `${item.slug}${qtyNote}`;
+      subText = `${CATEGORY_NAMES.prime_part} ｜ ${item.slug}${qtyNote}`;
     } else if (item.category === "relic") {
-      subText = item.slug;
+      subText = `${CATEGORY_NAMES.relic} ｜ ${item.slug}`;
     }
 
     let altLabel = "無等級區分";
     if (item.has_subtype) {
-      const other = getMetric(item, range, mode === "max" ? "r0" : "max");
-      altLabel = mode === "max" ? `完整均價：${other.avg} p` : `光輝均價：${other.avg} p`;
+      const other = getMetric(item, range, itemMode === "max" ? "r0" : "max");
+      altLabel = itemMode === "max" ? `完整均價：${other.avg} p` : `光輝均價：${other.avg} p`;
     } else if (item.has_rank) {
-      const other = getMetric(item, range, mode === "max" ? "r0" : "max");
-      altLabel = mode === "max" ? `R0 均價：${other.avg} p` : `滿級 (R${item.max_rank})：${other.avg} p`;
+      const other = getMetric(item, range, itemMode === "max" ? "r0" : "max");
+      altLabel = itemMode === "max" ? `R0 均價：${other.avg} p` : `滿級 (R${item.max_rank})：${other.avg} p`;
     }
 
-    const trends = getItemTrends(item, mode);
+    const trends = getItemTrends(item, itemMode);
     const trendTd = `
       <td class="trend-cell">
         <div class="trend-pills">
           ${renderSimpleTrendPill("1週", trends.w1)}
-          ${renderSimpleTrendPill("2週", trends.w2)}
         </div>
       </td>
     `;
@@ -391,11 +461,31 @@ function renderTable() {
         `;
         if (isOpen) breakdownTr = renderRelicBreakdownRow(item, range, colCount);
       }
+    } else if (isDucatCat) {
+      const ratio = getDucatsRatio(item, range);
+      compareTd = `
+        <td class="cmp-cell">
+          <div class="cmp-top"><span class="${ratio >= 10 ? "verdict-parts" : "verdict-set"}">${ratio > 0 ? ratio + " 杜/p" : "無成交"}</span></div>
+          <div class="cmp-sub">總杜卡德價值：${item.ducats} 🪙</div>
+        </td>
+      `;
+    } else if (isProfitCat) {
+      const pm = calcProfitMetrics(item, range, itemMode);
+      compareTd = `
+        <td class="cmp-cell" title="${pm.reason}">
+          <div class="cmp-top">
+            <span class="${pm.badgeClass}">${pm.label}</span>
+            <span class="cp-score-pill">CP ${pm.score}</span>
+          </div>
+          <div class="cmp-sub">${pm.reason}（日均 ${pm.dailyVol} 筆）</div>
+        </td>
+      `;
     }
 
     const extraBadge = (item.category === "arcane" || item.category === "mod")
       ? rarityBadgeHtml(item.rarity)
       : (item.category === "relic" ? eraBadgeHtml(item.relic_era) : "");
+    const saved = isSaved(item.slug);
     const warnBadge = sanity.suspect
       ? `<span class="suspect-badge" title="${sanity.reason}">⚠ 疑似異常</span>`
       : "";
@@ -403,7 +493,7 @@ function renderTable() {
       ? `<div class="item-warn-note">${sanity.reason}</div>`
       : "";
 
-    const itemRankParam = (item.has_rank || item.has_subtype) ? mode : "max";
+    const itemRankParam = (item.has_rank || item.has_subtype) ? itemMode : "max";
 
     return `
       <tr class="clickable-row" onclick="goItem('${item.slug}', '${itemRankParam}')">
@@ -428,7 +518,10 @@ function renderTable() {
           <span class="vol-badge ${mainVol < 3 ? 'vol-low' : ''}">${mainVol} 筆</span>
         </td>
         <td onclick="event.stopPropagation()">
-          <a class="wfm-btn" href="${item.url}" target="_blank" rel="noopener">前往 WFM ↗</a>
+          <div class="action-cell">
+            <button class="star-btn ${saved ? "saved" : ""}" title="${saved ? "移出收藏" : "加入收藏"}" onclick="toggleWatchlist('${item.slug}', event)">${saved ? "★" : "☆"}</button>
+            <a class="wfm-btn" href="${item.url}" target="_blank" rel="noopener">WFM ↗</a>
+          </div>
         </td>
       </tr>
       ${breakdownTr}
@@ -453,24 +546,28 @@ function initRanking() {
   if (!initCommonData()) {
     renderNavbar(currentCategory);
     document.getElementById("statusText").textContent = "找不到 data.js，請確認檔案位置！";
+    finishPageLoad();
     return;
   }
 
   renderNavbar(currentCategory);
 
-  const titleText = `${CATEGORY_NAMES[currentCategory]}排行榜`;
+  const titleText = currentCategory === "profit"
+    ? CATEGORY_NAMES.profit
+    : `${CATEGORY_NAMES[currentCategory]}排行榜`;
   document.title = `${titleText} | Warframe Market`;
   document.getElementById("rankingTitle").textContent = titleText;
 
-  const showRarity = (currentCategory === "arcane" || currentCategory === "mod");
-  rarityGroupEl.classList.toggle("hidden", !showRarity);
-  if (showRarity) rarityLabelEl.textContent = currentCategory === "arcane" ? "賦能稀有度" : "Mod 稀有度";
-  eraGroupEl.classList.toggle("hidden", currentCategory !== "relic");
-
-  updateRankModeDropdown(currentCategory);
+  profitTypeGroupEl.classList.toggle("hidden", currentCategory !== "profit");
+  initCustomSelects();
+  syncSubFiltersVisibility();
   updateSortOptions(currentCategory);
 
   const resetAndRender = () => { currentPage = 1; expandedRows.clear(); renderTable(); };
+  profitTypeFilterEl.addEventListener("change", () => {
+    syncSubFiltersVisibility();
+    resetAndRender();
+  });
   timeRangeEl.addEventListener("change", resetAndRender);
   rarityFilterEl.addEventListener("change", resetAndRender);
   eraFilterEl.addEventListener("change", resetAndRender);
@@ -480,7 +577,13 @@ function initRanking() {
   minVolEl.addEventListener("change", resetAndRender);
   tableSearchInputEl.addEventListener("input", resetAndRender);
 
+  window.onWatchlistChanged = () => {
+    renderTable();
+    if (typeof window.refreshNautilus === "function") window.refreshNautilus();
+  };
+
   renderTable();
+  finishPageLoad();
 }
 
 initRanking();

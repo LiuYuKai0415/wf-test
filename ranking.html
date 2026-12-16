@@ -6,15 +6,18 @@
   <title>分類排行榜 | Warframe Market</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body class="is-loading">
+  <div id="pageLoader" class="page-loader"></div>
   <nav class="navbar" id="navbar"></nav>
+  <script src="common.js"></script>
+  <script>renderNavbarEarly();</script>
 
   <div class="container">
     <div id="rankingView">
       <div class="ranking-header">
         <div>
           <h2 class="ranking-title" id="rankingTitle">全站物品排行榜</h2>
-          <p class="ranking-sub" id="statusText">載入中...</p>
+          <p class="ranking-sub" id="statusText"></p>
         </div>
         <div class="table-search-wrap">
           <span class="table-search-icon">🔍</span>
@@ -28,6 +31,22 @@
           <select id="timeRange">
             <option value="48h" selected>48 小時均價</option>
             <option value="90d">90 天均價</option>
+          </select>
+        </div>
+
+        <div class="control-group hidden" id="profitTypeGroup">
+          <label for="profitTypeFilter">分類篩選</label>
+          <select id="profitTypeFilter">
+            <option value="all" selected>全部</option>
+            <option value="arcane">賦能</option>
+            <option value="mod">Mod</option>
+            <option value="prime_part">Prime 散件</option>
+            <option value="warframe">Prime 戰甲</option>
+            <option value="weapon">Prime 武器</option>
+            <option value="companion">Prime 同伴</option>
+            <option value="relic">遺物</option>
+            <option value="weapon_other">一般武器</option>
+            <option value="misc">其他雜項</option>
           </select>
         </div>
 
@@ -94,7 +113,7 @@
             <tr>
               <th style="text-align:center;">排名</th>
               <th>物品名稱</th>
-              <th>近期趨勢 (1週 / 2週)</th>
+              <th>近期趨勢 (1週)</th>
               <th id="compareColHeader" class="hidden">比價</th>
               <th id="priceColHeader">滿級 48h 均價</th>
               <th id="volColHeader">48h 成交量</th>
@@ -114,7 +133,7 @@
   </div>
 
   <script src="data.js"></script>
-  <script src="common.js"></script>
   <script src="ranking.js"></script>
+  <script src="nautilus.js"></script>
 </body>
 </html>

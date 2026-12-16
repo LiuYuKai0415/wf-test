@@ -6,8 +6,11 @@
   <title>Warframe Market | 全站查價與分類排行</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body class="is-loading">
+  <div id="pageLoader" class="page-loader"></div>
   <nav class="navbar" id="navbar"></nav>
+  <script src="common.js"></script>
+  <script>renderNavbarEarly("home");</script>
 
   <div class="container">
     <div id="homeView" class="search-page">
@@ -31,11 +34,13 @@
           </div>
         </div>
       </div>
+
+      <section id="trendingSection" class="trending-section hidden"></section>
     </div>
   </div>
 
   <script src="data.js"></script>
-  <script src="common.js"></script>
   <script src="home.js"></script>
+  <script src="nautilus.js"></script>
 </body>
 </html>
