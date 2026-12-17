@@ -17,7 +17,6 @@ const rankModeLabelEl = document.getElementById("rankModeLabel");
 const rankModeEl = document.getElementById("rankMode");
 const sortByEl = document.getElementById("sortBy");
 const sanityFilterEl = document.getElementById("sanityFilter");
-const tableSearchInputEl = document.getElementById("tableSearchInput");
 const compareColHeaderEl = document.getElementById("compareColHeader");
 const tableBodyEl = document.getElementById("tableBody");
 const paginationBarEl = document.getElementById("paginationBar");
@@ -232,7 +231,6 @@ function renderTable() {
   const effCat = getEffectiveSubCat();
   const rarity = (effCat === "arcane" || effCat === "mod") ? rarityFilterEl.value : "all";
   const era = effCat === "relic" ? eraFilterEl.value : "all";
-  const keyword = tableSearchInputEl.value.trim().toLowerCase();
 
   const isPrimeCat = PRIME_COMPARE_CATS.has(currentCategory);
   const isModCat = currentCategory === "mod";
@@ -277,13 +275,6 @@ function renderTable() {
 
     const itemMode = (isProfitCat && profitType === "all" && item.has_subtype) ? "r0" : mode;
     const m = getMetric(item, range, itemMode);
-
-    if (keyword) {
-      const matchName = (item.name || "").toLowerCase().includes(keyword);
-      const matchSlug = (item.slug || "").toLowerCase().includes(keyword);
-      const matchEn = (item.en_name || "").toLowerCase().includes(keyword);
-      if (!matchName && !matchSlug && !matchEn) continue;
-    }
 
     const sanity = evaluatePriceSanity(item, itemMode, range);
     if (sanity.suspect) blockedCount += 1;
@@ -559,7 +550,7 @@ function initRanking() {
   const titleText = currentCategory === "profit"
     ? CATEGORY_NAMES.profit
     : `${CATEGORY_NAMES[currentCategory]}排行榜`;
-  document.title = `${titleText} | Warframe Market`;
+  document.title = `${titleText} | Nautilus Codex`;
   document.getElementById("rankingTitle").textContent = titleText;
 
   profitTypeGroupEl.classList.toggle("hidden", currentCategory !== "profit");
@@ -578,7 +569,6 @@ function initRanking() {
   rankModeEl.addEventListener("change", resetAndRender);
   sortByEl.addEventListener("change", resetAndRender);
   sanityFilterEl.addEventListener("change", resetAndRender);
-  tableSearchInputEl.addEventListener("input", resetAndRender);
 
   window.onWatchlistChanged = () => {
     renderTable();

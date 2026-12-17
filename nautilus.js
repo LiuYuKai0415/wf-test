@@ -1,19 +1,20 @@
 (function () {
-  const STATE_KEY = "wf_nautilus_state_v5";
+  const STATE_KEY = "nc_nautilus_state_v1";
   const AUTO_ROTATE_MS = 8500;
-  const WIDE_BREAKPOINT = 1660;
 
-  let state = { side: "right", wideOpen: true };
+  // 完整記憶停靠側與開關狀態：首次進入預設收合（附來電微震提示）；
+  // 使用者打開後會一直保持開啟（換頁也不關），手動收合後則一直保持關閉。
+  let state = { side: "right", open: false, hasOpenedOnce: false };
   try {
     const saved = JSON.parse(localStorage.getItem(STATE_KEY) || "null");
     if (saved && typeof saved === "object") {
       if (saved.side === "left" || saved.side === "right") state.side = saved.side;
-      if (typeof saved.wideOpen === "boolean") state.wideOpen = saved.wideOpen;
+      if (typeof saved.open === "boolean") state.open = saved.open;
+      if (typeof saved.hasOpenedOnce === "boolean") state.hasOpenedOnce = saved.hasOpenedOnce;
     }
   } catch {}
 
-  let isOpen = window.innerWidth >= WIDE_BREAKPOINT ? state.wideOpen : false;
-  let wasWide = window.innerWidth >= WIDE_BREAKPOINT;
+  let isOpen = state.open;
   let lines = [];
   let lineIdx = 0;
   let rotateTimer = null;
@@ -33,7 +34,7 @@
     dagath: { mood: "calm", tag: "冥馬奔騰", text: "Dagath 掛上厄運標記再放五匹冥馬踏過去，清直線敵人跟切菜一樣乾脆。" },
     dante: { mood: "praise", tag: "超宏書吏", text: "Dante 隨手翻翻書就給全隊刷出幾萬超宏防護，再補一發終章清屏，保命輸出兩不誤！" },
     ember: { mood: "calm", tag: "烈焰女王", text: "Ember 隕石從天而降，配火環減傷跟超宏集團卡，清圖手感跟顏值雙雙在線。" },
-    equinox: { mood: "calm", tag: "晝夜雙面", text: "Equinox 畫夜切換玩法多變，配白晝核爆流或睡眠刷專精都很經典，就是一般版部件超難農，收 Prime 最省心！" },
+    equinox: { mood: "calm", tag: "晝夜雙面", text: "Equinox 晝夜切換玩法多變，配白晝核爆流或睡眠刷專精都很經典，一般版部件超難農，收 Prime 最省心！" },
     excalibur: { mood: "praise", tag: "始源招牌", text: "Excalibur 拔出顯赫刀劍斬出劍氣，不管版本怎麼改，永遠是 Tenno 心中最經典的起點。" },
     frost: { mood: "praise", tag: "冰霜霸主", text: "Frost 早就不是只會蓋球守點的冰塊囉！現在大招全扒甲、冰凍疊暴擊又能給全隊上超宏防護！" },
     gara: { mood: "calm", tag: "碎玻璃百萬", text: "Gara 只要把碎裂護盾層數疊起來，走過去用身體撞就能把鋼鐵怪撞到蒸發。" },
@@ -87,7 +88,7 @@
 
   // ==================== 2. 全同伴／守護／曲翼專屬評語庫 ====================
   const COMPANION_LORE = {
-    nautilus: { mood: "praise", tag: "本尊登場", text: "哎呀，這不是全始源星系最可靠、最帥氣的鸚鵡螺 Prime 嗎？買我絕對不虧，免費附贈吸怪與自動修船服務！" },
+    nautilus: { mood: "praise", tag: "館長本尊", text: "哎呀，這不是 Nautilus Codex 的首席館長——鸚鵡螺 Prime 嗎？買我絕對不虧，免費附贈吸怪、修船與星圖解說服務！" },
     verglas: { mood: "praise", tag: "我的專屬神槍", text: "這把是我的專屬冰凍雷射！裝滿 Mod 之後我清怪速度有時候比指揮官還快，低調一點別跟別人說。" },
     carrier: { mood: "calm", tag: "彈藥管家", text: "搬運者自帶彈藥轉換，配那些子彈用噴的武器（像是迅發電漿炮）簡直絕配！" },
     sweeper: { mood: "calm", tag: "貼臉霰彈", text: "掃除者近距離幫守護觸發多重與連繫 Mod 相當順手，便宜又好用。" },
@@ -103,7 +104,7 @@
     odonata: { mood: "calm", tag: "經典曲翼", text: "奧多納塔 Prime 是元老級曲翼，能量護盾增傷在開放世界與空戰都有不錯表現。" }
   };
 
-  // ==================== 3. 武器家族評語庫（同基底如 cedo / cedo_prime 自動共用） ====================
+  // ==================== 3. 武器家族評語庫（同基底自動共用） ====================
   const WEAPON_LORE = {
     cedo: { mood: "praise", tag: "全自動上異常", text: "席多副射飛盤一丟彈滿全場異常狀態，主射直接吃內建異況超量倍率轟爆！不論原版或 Prime 都是頂級霰彈。" },
     glaive: { mood: "praise", tag: "投擲天花板", text: "戰刃丟出去引爆強制高額切割，多年來價格一直居高不下的傳奇近戰！" },
@@ -226,7 +227,9 @@
   };
 
   function saveState() {
-    localStorage.setItem(STATE_KEY, JSON.stringify(state));
+    try {
+      localStorage.setItem(STATE_KEY, JSON.stringify(state));
+    } catch {}
   }
 
   function findNautilusThumb() {
@@ -241,7 +244,6 @@
     return arr[Math.floor(Math.random() * arr.length)];
   }
 
-  // 把戰甲／武器／部件 slug 剝除 prime、wraith、藍圖、部件字尾，歸回共同家族基底（例：cedo_prime_barrel -> cedo）
   function getEquipmentFamilyKey(slug) {
     let s = (slug || "").toLowerCase();
     if (s.includes("_prime")) {
@@ -253,12 +255,11 @@
     return s;
   }
 
-  // 根據物品繁中效果說明，幫所有沒在手寫清單內的 Mod／賦能動態產出專屬點評
   function analyzeEffectComment(item) {
     const desc = (item.description || "").trim();
     if (!desc) return null;
 
-    if (/暴擊機率|暴擊傷害/.test(desc)) {
+    if (/暴擊機率|暴擊傷害|暴擊/.test(desc)) {
       return { mood: "praise", tag: "暴擊增幅", text: `「${item.name}」主打強化暴擊輸出，配高暴率武器能明顯放大黃橘紅字傷害，進階配裝很常出場！` };
     }
     if (/多重射擊/.test(desc)) {
@@ -292,13 +293,11 @@
     const slug = (item.slug || "").toLowerCase();
     const cat = item.category;
 
-    // 1. 賦能精準比對
     if (cat === "arcane") {
       if (ARCANE_LORE[slug]) return ARCANE_LORE[slug];
       return analyzeEffectComment(item);
     }
 
-    // 2. Mod 精準比對 -> 系列比對 -> 效果自動解讀
     if (cat === "mod") {
       if (MOD_LORE[slug]) return MOD_LORE[slug];
       if (slug.startsWith("galvanized_")) {
@@ -318,13 +317,11 @@
       return { mood: "calm", tag: "Mod 檔案", text: `「${item.name}」屬於特色配裝 Mod，如果是集團強化或冷門金卡，成交雖不算最快但遇到剛需買家價格常很不錯。` };
     }
 
-    // 3. 戰甲／武器／同伴／散件：剝除字尾比對共同基底家族
     const fam = getEquipmentFamilyKey(slug);
     if (WARFRAME_LORE[fam]) return WARFRAME_LORE[fam];
     if (COMPANION_LORE[fam]) return COMPANION_LORE[fam];
     if (WEAPON_LORE[fam]) return WEAPON_LORE[fam];
 
-    // 檢查是否為某武器家族前綴（如 akstiletto / dual_kamas 等）
     for (const key of Object.keys(WEAPON_LORE)) {
       if (fam === key || fam.startsWith(key + "_")) return WEAPON_LORE[key];
     }
@@ -338,7 +335,7 @@
     const params = new URLSearchParams(window.location.search);
 
     if (!window.WF_DATA || !Array.isArray(window.WF_DATA.items)) {
-      return [{ mood: "warn", tag: "核心斷線", text: "指揮官！data.js 失聯了，我的掃描器只看到一片虛空，快檢查一下檔案路徑！" }];
+      return [{ mood: "warn", tag: "核心斷線", text: "指揮官！data.js 失聯了，我的星圖掃描器只看到一片虛空，快檢查一下檔案路徑！" }];
     }
 
     const items = window.WF_DATA.items;
@@ -348,7 +345,7 @@
       const slug = params.get("slug") || "";
       const item = items.find(i => i.slug === slug);
       if (!item) {
-        return [{ mood: "calm", tag: "雷達空白", text: "指揮官，星圖裡找不到這筆物品紀錄，是不是網址少貼了幾個字？" }];
+        return [{ mood: "calm", tag: "雷達空白", text: "指揮官，星圖資料庫裡找不到這筆條目，是不是網址少貼了幾個字？" }];
       }
 
       const mode = params.get("rank") || ((item.has_rank || item.has_subtype) ? "r0" : "max");
@@ -359,7 +356,6 @@
       const cmp = getPrimeCompare(item, "48h");
       const pm = calcProfitMetrics(item, "48h", mode);
 
-      // A. 專屬評語
       const lore = findItemLore(item);
       if (lore) {
         result.push({ mood: lore.mood, tag: lore.tag, text: lore.text });
@@ -370,32 +366,29 @@
           tag: `${eraName}核桃鑑定`,
           text: m48.avg >= 15
             ? `這顆${eraName}遺物單顆就值 ${m48.avg} 白金！大概率是已入庫的老核桃，組滿 4 光輝車再開才不會浪費！`
-            : `這顆${eraName}遺物目前親民價 ${m48.avg} 白金，點「掉落與資訊」可以看到它能開出哪些金銀銅獎勵喔。`
+            : `這顆${eraName}遺物目前親民價 ${m48.avg} 白金，點「掉落與資訊」可以看到它能開出哪些金賞、銀賞、銅賞喔。`
         });
       } else if (item.category === "weapon_other") {
         result.push({ mood: "calm", tag: "特殊武器", text: `「${item.name}」屬於特殊可交易武器，買賣時必須保持 0 等、未裝催化劑且未極化才能放上交易機喔！` });
       } else if (item.category === "weapon") {
-        result.push({ mood: "calm", tag: "Prime 軍械庫", text: `正在檢視「${item.name}」！目前 48h 均價 ${m48.avg} 白金，下方直接列出全部零件圖，點一下就能比對單價與遺物來源。` });
+        result.push({ mood: "calm", tag: "Prime 軍械庫", text: `正在檢視「${item.name}」！目前 48h 均價 ${m48.avg} 白金，下方直接列出全部零件圖，點一下就能比對單價與遺物價格。` });
       } else if (item.category === "companion") {
         result.push({ mood: "praise", tag: "Prime 同伴", text: `「${item.name}」不只陪你作戰，連同專屬武器還能一次賺進超多段位經驗，卡段位時收一套超划算！` });
       }
 
-      // Prime 散件追加「是否為最貴金件」點評
       if (item.category === "prime_part" && cmp) {
         const isMostExp = cmp.parts.every(p => (getMetric(p, "48h", "max").avg * (p.qty_in_set || 1)) <= (m48.avg * (item.qty_in_set || 1)));
         if (isMostExp && m48.avg >= 18) {
-          result.push({ mood: "praise", tag: "套組最貴金件", text: `抓到了！「${item.name}」就是這整套裡最值錢的核心卡點（${m48.avg} 白金），點「掉落與資訊」可以直接看哪顆遺物開得到！` });
+          result.push({ mood: "praise", tag: "套組最貴金件", text: `抓到了！「${item.name}」就是這整套裡最值錢的核心卡點（${m48.avg} 白金），點「掉落與資訊」可以直接比對各金賞遺物的價格！` });
         } else if (m48.avg > 0 && m48.avg <= 6) {
           result.push({ mood: "calm", tag: "親民散件", text: `「${item.name}」只要 ${m48.avg} 白金，屬於這套裡最好湊的零件，拿來湊套或換杜卡德都無痛。` });
         }
       }
 
-      // B. 異常價提醒
       if (sanity.suspect) {
         result.push({ mood: "warn", tag: "防雷警報", text: `嗶嗶！偵測到可疑報價：${sanity.reason}。味道聞起來像 Corpus 的洗錢陷阱，拜託切去 90 天圖表冷靜一下！` });
       }
 
-      // C. 賺錢 CP 值評價
       if (pm.tier === "s") {
         result.push({ mood: "praise", tag: "暴利首選", text: `賺錢 CP 值高達 ${pm.score}（${pm.label}）！單價漂亮又天天爆賣（日均 ${pm.dailyVol} 筆），根本是始源星系的印鈔機！` });
       } else if (pm.tier === "a") {
@@ -406,7 +399,6 @@
         result.push({ mood: "warn", tag: "考驗耐心", text: `單價雖然看起來很香，但日均不到 3 筆成交，掛上去可能會等到下次 Baro 來才有人密你喔。` });
       }
 
-      // D. 48h vs 90d 價位偏高/偏低分析
       if (m48.avg > 0 && m90.avg > 0) {
         const pct = ((m48.avg - m90.avg) / m90.avg) * 100;
         if (pct <= -12) {
@@ -418,7 +410,6 @@
         }
       }
 
-      // E. Prime 整套 vs 散件分析
       if (cmp && cmp.hasCompletePrice) {
         if (cmp.diff >= 10) {
           result.push({ mood: "praise", tag: "省錢精算", text: `精算完畢！這套分開收散件可以現省 ${cmp.diff} 白金，下方直接幫你列好所有零件圖，點一下就能傳送！` });
@@ -427,7 +418,6 @@
         }
       }
 
-      // F. Mod 升滿 / 遺物精煉 / 杜卡德
       if (item.category === "mod" && item.has_rank) {
         const sp = getModSpread(item, "48h");
         if (sp && sp.complete) {
@@ -455,7 +445,6 @@
         }
       }
 
-      // G. 近 1 週趨勢與收藏提示
       if (trends.w1.state === "up") {
         result.push({ mood: "calm", tag: "7日漲勢", text: `近 1 週悄悄漲了 +${trends.w1.pct.toFixed(1)}%，買氣升溫中，手上有存貨的話可以掛高一點試水溫。` });
       } else if (trends.w1.state === "down") {
@@ -467,7 +456,7 @@
       }
 
       if (result.length < 2) {
-        result.push({ mood: "calm", tag: "快捷小撇步", text: "直接點標題的中文或英文名稱就能一鍵複製，貼去遊戲聊天室或購買頁面超順手喔！" });
+        result.push({ mood: "calm", tag: "快捷小撇步", text: "直接點標題的中文或英文名稱就能一鍵複製，貼去遊戲聊天室或交易頁超順手喔！" });
       }
       return result;
     }
@@ -492,7 +481,7 @@
           if (savedCount === 0) {
             return [
               { mood: "calm", tag: "空空如也", text: "你的收藏清單還空著呢！去各個分類按下「☆」就能把心儀的物品收進來集中盯盤。" },
-              { mood: "praise", tag: "快速上手", text: "點進任何商品頁也可以按「☆ 加入收藏」，下次打開瀏覽器清單還會乖乖留著喔。" }
+              { mood: "praise", tag: "快速上手", text: "點進任何條目也可以按「☆ 加入收藏」，下次打開瀏覽器清單還會乖乖留著喔。" }
             ];
           }
           return [
@@ -503,7 +492,7 @@
         all: [
           { mood: "calm", tag: "全站熱銷榜", text: "現在預設依照「48h 成交量由高到低」排列，排在最上面的就是全始源星系大家正在瘋搶的熱門貨！" },
           { mood: "praise", tag: "異常價標記", text: "遇到可疑的超高洗錢價我會幫你標上紅色警告！如果想眼不見為淨，上方選單也能切去「智慧防洗錢」直接隱藏喔。" },
-          { mood: "calm", tag: "不擋字模式", text: "如果我擋到你想看的欄位，點下面「⇄ 換邊」可以瞬間移去另一側，或按「收合」讓我縮成小圓球待命！" }
+          { mood: "calm", tag: "隨你控場", text: "只要你把我點開，就算換頁我也會乖乖陪著你；想清靜一點再按「收合」或點我一下，我就安靜待在角落！" }
         ],
         arcane: [
           { mood: "praise", tag: "賦能市場", text: "現在預設顯示 0 級均價，想看升滿 R5 賣多少只要切換上方「價格等級基準」就能瞬間對照！" },
@@ -511,7 +500,7 @@
           { mood: "calm", tag: "挑貨技巧", text: "可以用「賦能稀有度」單獨把傳說與稀有篩出來，高價肥肉幾乎都藏在那裡。" }
         ],
         warframe: [
-          { mood: "praise", tag: "Prime 戰甲", text: "每一隻 Prime 戰甲我都寫好專屬評語囉！點進去除了看走勢，還能在「掉落與資訊」一鍵跳轉對應遺物！" },
+          { mood: "praise", tag: "Prime 戰甲", text: "每一隻 Prime 戰甲我都寫好專屬評語囉！點進「掉落與資訊」還能看到依金銀銅賞排序的遺物與對應白金價格！" },
           { mood: "calm", tag: "整套 vs 散件", text: "注意中間那欄「散件 vs 整套比價」，點開「明細 ▾」直接看四個部件加起來省多少白金！" },
           { mood: "warn", tag: "老玩家忠告", text: "收戰甲整套前記得檢查自己段位夠不夠，別收完才發現還差一段不能交易喔（笑）。" }
         ],
@@ -525,7 +514,7 @@
           { mood: "calm", tag: "段位經驗寶庫", text: "一個守護 Prime 連同專屬武器能直接提供海量段位經驗，卡段位時來這邊撿便宜整套最划算！" }
         ],
         prime_part: [
-          { mood: "calm", tag: "散件挖寶區", text: "每個散件現在都換上專屬的藍圖／機體／槍管圖案了！點進任何一件就能直接看它從哪幾顆遺物開出來。" },
+          { mood: "calm", tag: "散件挖寶區", text: "每個散件現在都換上專屬的藍圖／機體／槍管圖案了！點進任何一件就能直接看金賞、銀賞、銅賞遺物與價格。" },
           { mood: "warn", tag: "金部件防呆", text: "開核桃開到重複金件先別急著丟虛空商人，查一下如果能賣 20 白金以上，賣掉換白金再收垃圾件能換更多杜卡德！" }
         ],
         mod: [
@@ -533,7 +522,7 @@
           { mood: "warn", tag: "現金稅提醒", text: "交易傳奇（Prime）Mod 一張要抽 100 萬現金交易稅！去道場前先確定口袋現金夠，別在交易機前尷尬取消喔。" }
         ],
         relic: [
-          { mood: "praise", tag: "核桃批發市場", text: "點進任何遺物的「掉落與資訊」，可以直接看到繁中版金／銀／銅獎勵表，還能一鍵跳到該 Prime 部件頁！" },
+          { mood: "praise", tag: "核桃星圖庫", text: "點進任何遺物的「掉落與資訊」，可以直接看到繁中版金賞／銀賞／銅賞獎勵表，還能一鍵跳到該 Prime 部件頁！" },
           { mood: "calm", tag: "入庫遺物", text: "老入庫的後紀（Axi）核桃常常一顆就值好幾十白金，清倉庫前用「遺物紀元」篩一下說不定能挖出傳家寶！" }
         ],
         weapon_other: [
@@ -567,15 +556,15 @@
 
     if (topVol) {
       const mv = getMetric(topVol, "48h", (topVol.has_rank || topVol.has_subtype) ? "r0" : "max");
-      result.push({ mood: "calm", tag: "今日人氣王", text: `指揮官歡迎回來！近 48h 交易最火爆的是「${topVol.name}」，狂賣了 ${mv.vol} 筆（均價 ${mv.avg} 白金）！` });
+      result.push({ mood: "calm", tag: "今日人氣王", text: `歡迎回到 Nautilus Codex！近 48h 交易最火爆的是「${topVol.name}」，狂賣了 ${mv.vol} 筆（均價 ${mv.avg} 白金）！` });
     }
     if (topProfit) {
       const pm = calcProfitMetrics(topProfit, "48h", (topProfit.has_rank || topProfit.has_subtype) ? "r0" : "max");
       result.push({ mood: "praise", tag: "賺錢快報", text: `偷偷跟你說：現在全站賺錢 CP 榜第一名是「${topProfit.name}」（CP ${pm.score}），不知道刷什麼可以去 💰 賺錢 CP 榜瞧瞧！` });
     }
-    result.push({ mood: "calm", tag: "防擋字守護", text: "我在小螢幕上會自動縮成迷你守護球絕不擋字；展開後按「⇄ 換邊」也能瞬間切到另一側，點氣泡外面或按 Esc 就能馬上收起！" });
-    result.push({ mood: "praise", tag: "鸚鵡螺 Prime", text: pickOne([
-      "軌道飛行器系統一切正常，今日的白金運勢看起來非常旺盛！",
+    result.push({ mood: "calm", tag: "常駐記憶", text: "我會記住你的偏好！打開後換頁也會繼續幫你解說，想收起來只要再點我一下或按「收合」就行。" });
+    result.push({ mood: "praise", tag: "鸚鵡螺星圖館", text: pickOne([
+      "軌道觀星台系統一切正常，今日的白金運勢看起來非常旺盛！",
       "每一隻戰甲、同伴跟熱門武器我都有準備專屬點評，快點進去考考我吧！"
     ]) });
     return result;
@@ -600,7 +589,7 @@
     rootEl.classList.remove("mood-calm", "mood-praise", "mood-warn");
     rootEl.classList.add(`mood-${cur.mood || "calm"}`);
 
-    if (triggerPulse && cur.mood === "warn") {
+    if (triggerPulse && cur.mood === "warn" && isOpen) {
       rootEl.classList.remove("naut-glitch");
       void rootEl.offsetWidth;
       rootEl.classList.add("naut-glitch");
@@ -611,18 +600,22 @@
     if (!bubbleEl || !rootEl) return;
     bubbleEl.classList.toggle("hidden", !isOpen);
     rootEl.classList.toggle("is-collapsed", !isOpen);
+    // 僅在尚未打開過的預設收合狀態顯示來電微震提示；打開或主動關閉後保持俐落不干擾
+    rootEl.classList.toggle("is-ringing", !isOpen && !state.hasOpenedOnce);
     rootEl.classList.toggle("side-left", state.side === "left");
     if (swapBtnEl) {
       swapBtnEl.title = state.side === "left" ? "移至右側" : "移至左側避開文字";
     }
+    if (orbEl) {
+      orbEl.title = isOpen ? "點擊收合鸚鵡螺 Prime" : "點擊展開鸚鵡螺 Prime";
+    }
   }
 
-  function setOpen(nextOpen, persistWide) {
+  function setOpen(nextOpen) {
     isOpen = !!nextOpen;
-    if (persistWide && window.innerWidth >= WIDE_BREAKPOINT) {
-      state.wideOpen = isOpen;
-      saveState();
-    }
+    state.open = isOpen;
+    if (isOpen) state.hasOpenedOnce = true;
+    saveState();
     applyOpenUi();
     if (isOpen) startAutoRotate();
     else stopAutoRotate();
@@ -651,7 +644,7 @@
 
     rootEl = document.createElement("div");
     rootEl.id = "nautilusWidget";
-    rootEl.className = "naut-widget mood-calm";
+    rootEl.className = `naut-widget mood-calm ${isOpen ? "" : "is-collapsed"}`;
 
     const fallbackSvg = `<svg viewBox="0 0 40 40" class="naut-fallback"><polygon points="20,4 35,20 20,36 5,20" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="20" cy="20" r="5" fill="currentColor"/></svg>`;
     const imgHtml = thumb
@@ -674,7 +667,8 @@
           </div>
         </div>
       </div>
-      <button class="naut-orb" id="nautOrb" title="點按展開／收合鸚鵡螺 Prime（小螢幕預設收合不擋字）">
+      <button class="naut-orb" id="nautOrb" title="點擊展開／收合鸚鵡螺 Prime">
+        <span class="naut-ripple" aria-hidden="true"></span>
         <span class="naut-ring"></span>
         ${imgHtml}
         <span class="naut-unread-dot" aria-hidden="true"></span>
@@ -702,7 +696,7 @@
 
     orbEl.addEventListener("click", (e) => {
       e.stopPropagation();
-      setOpen(!isOpen, true);
+      setOpen(!isOpen);
     });
 
     swapBtnEl.addEventListener("click", (e) => {
@@ -721,44 +715,21 @@
 
     document.getElementById("nautHideBtn").addEventListener("click", (e) => {
       e.stopPropagation();
-      setOpen(false, true);
-    });
-
-    // 窄螢幕時，點擊氣泡外部或按 Esc 自動收合，絕不擋住表格操作
-    document.addEventListener("click", (e) => {
-      if (isOpen && window.innerWidth < WIDE_BREAKPOINT && !rootEl.contains(e.target)) {
-        setOpen(false, false);
-      }
-    });
-
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && isOpen && window.innerWidth < WIDE_BREAKPOINT) {
-        setOpen(false, false);
-      }
-    });
-
-    window.addEventListener("resize", () => {
-      const nowWide = window.innerWidth >= WIDE_BREAKPOINT;
-      if (wasWide && !nowWide && isOpen) {
-        setOpen(false, false);
-      } else if (!wasWide && nowWide && state.wideOpen && !isOpen) {
-        setOpen(true, false);
-      }
-      wasWide = nowWide;
+      setOpen(false);
     });
 
     lines = buildLinesForPage();
     lineIdx = 0;
-    applyLine(true, false);
+    applyLine(false, false);
     applyOpenUi();
-    startAutoRotate();
+    if (isOpen) startAutoRotate();
   }
 
   window.refreshNautilus = function () {
     lines = buildLinesForPage();
     lineIdx = 0;
     applyLine(true, true);
-    startAutoRotate();
+    if (isOpen) startAutoRotate();
   };
 
   if (document.readyState === "loading") {

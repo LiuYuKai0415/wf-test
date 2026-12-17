@@ -54,13 +54,15 @@ const RELIC_TIER_INFO = [
   { key: "max", label: "光輝 (Radiant)" }
 ];
 
-/* ==================== 白金 / 杜卡德 SVG Logo 與缺圖備援 ==================== */
-const PLAT_ICON_SVG = `<svg class="wf-icon wf-icon-plat" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,1.5 21.2,6.8 21.2,17.2 12,22.5 2.8,17.2 2.8,6.8" fill="rgba(165,243,252,0.16)" stroke="#7dd3fc" stroke-width="1.7"/><polygon points="12,5 17.8,8.5 17.8,15.5 12,19 6.2,15.5 6.2,8.5" fill="rgba(186,230,253,0.28)" stroke="#e0f2fe" stroke-width="1.2"/><circle cx="12" cy="12" r="2.6" fill="#e0f2fe"/></svg>`;
+/* ==================== 品牌幾何鸚鵡螺星象徽章 ＋ 白金 / 杜卡德 SVG ==================== */
+const NAUTILUS_EMBLEM_SVG = `<svg class="brand-emblem" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13.5" fill="rgba(229,193,88,0.08)" stroke="#e5c158" stroke-width="1.3" stroke-dasharray="3 2.5"/><path d="M16 5.5 A10.5 10.5 0 1 1 6.5 20.5 A7 7 0 1 1 19 19.5 A4 4 0 1 1 14 14.5 A2 2 0 1 1 16.6 16.4" fill="none" stroke="#38bdf8" stroke-width="1.9" stroke-linecap="round"/><polygon points="16,13.6 18.4,16 16,18.4 13.6,16" fill="#e5c158"/></svg>`;
+
+const PLAT_ICON_SVG = `<svg class="wf-icon wf-icon-plat" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,1.5 21.2,6.8 21.2,17.2 12,22.5 2.8,17.2 2.8,6.8" fill="rgba(125,211,252,0.16)" stroke="#7dd3fc" stroke-width="1.7"/><polygon points="12,5 17.8,8.5 17.8,15.5 12,19 6.2,15.5 6.2,8.5" fill="rgba(186,230,253,0.28)" stroke="#e0f2fe" stroke-width="1.2"/><circle cx="12" cy="12" r="2.6" fill="#e0f2fe"/></svg>`;
 
 const DUCAT_ICON_SVG = `<svg class="wf-icon wf-icon-ducat" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.6" fill="rgba(245,158,11,0.18)" stroke="#fbbf24" stroke-width="1.7"/><polygon points="12,4.6 15.2,9.2 19.2,12 15.2,14.8 12,19.4 8.8,14.8 4.8,12 8.8,9.2" fill="#f59e0b" stroke="#fef08a" stroke-width="1.1"/><circle cx="12" cy="12" r="2.1" fill="#fef9c3"/></svg>`;
 
 const FALLBACK_THUMB_URI = "data:image/svg+xml;utf8," + encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#10171e"/><polygon points="32,10 52,32 32,54 12,32" fill="none" stroke="#36a39e" stroke-width="2.5" stroke-opacity="0.65"/><polygon points="32,19 43,32 32,45 21,32" fill="#36a39e" fill-opacity="0.22"/><circle cx="32" cy="32" r="4" fill="#e5c158" fill-opacity="0.85"/></svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#0d1422"/><polygon points="32,10 52,32 32,54 12,32" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-opacity="0.65"/><polygon points="32,19 43,32 32,45 21,32" fill="#38bdf8" fill-opacity="0.2"/><circle cx="32" cy="32" r="4" fill="#e5c158" fill-opacity="0.9"/></svg>`
 );
 
 function getItemThumb(item) {
@@ -87,7 +89,7 @@ function ducatRatioHtml(ratio) {
   return `<span class="wf-currency wf-ducat-ratio"><span>${ratio}</span>${DUCAT_ICON_SVG}<span class="wf-slash">/</span><span>白金</span>${PLAT_ICON_SVG}</span>`;
 }
 
-const NAV_META_CACHE_KEY = "wf_nav_meta_v1";
+const NAV_META_CACHE_KEY = "wf_nav_meta_v2";
 let dataRefDate = new Date();
 let compareCache = { "48h": new Map(), "90d": new Map() };
 let pageTransitionsBound = false;
@@ -142,7 +144,7 @@ function getNavMetaSnapshot() {
 
 function buildNavStatusHtml(meta) {
   if (!meta.ready) {
-    return `<span class="pill-badge">PC</span><span class="nav-meta-text">資料同步中...</span>`;
+    return `<span class="pill-badge">PC</span><span class="nav-meta-text">星圖資料同步中...</span>`;
   }
   const updFmt = formatUpdateTimestamp(meta.updated_at);
   return `<span class="pill-badge">PC</span>
@@ -174,7 +176,6 @@ function renderNavbar(activeNavKey) {
   const path = (window.location.pathname || "").toLowerCase();
   const isHomePage = activeNavKey === "home" && !path.endsWith("item.html") && !path.endsWith("ranking.html");
 
-  // 若導覽列已由 renderNavbarEarly 畫好，直接就地更新高亮與狀態避免閃爍
   if (navEl.dataset.rendered === "1") {
     navEl.querySelectorAll(".nav-link").forEach(a => {
       a.classList.toggle("active", a.dataset.nav === activeNavKey);
@@ -197,11 +198,11 @@ function renderNavbar(activeNavKey) {
           type="text"
           id="navSearchInput"
           class="nav-search-input"
-          placeholder="搜尋全站物品（中文或英文，例如：充沛賦能、迅發電漿炮、古紀...）"
+          placeholder="搜尋全站星圖物品（中文或英文，例如：充沛賦能、迅發電漿炮、古紀...）"
           autocomplete="off"
         />
         <button class="clear-search-btn hidden" id="clearNavSearch" title="清除">×</button>
-        <button class="wfm-search-go-btn" id="navSearchBtn" type="button" title="搜尋">🔍</button>
+        <button class="wfm-search-go-btn" id="navSearchBtn" type="button">搜尋</button>
         <div class="search-dropdown hidden" id="navSearchDropdown"></div>
       </div>
     </div>
@@ -210,14 +211,15 @@ function renderNavbar(activeNavKey) {
   navEl.innerHTML = `
     <div class="nav-inner">
       <div class="nav-top-row ${isHomePage ? "nav-top-home" : ""}">
-        <a class="brand" href="index.html">WARFRAME<span>.MARKET</span></a>
+        <a class="brand" href="index.html" title="回到 Nautilus Codex 首頁">
+          ${NAUTILUS_EMBLEM_SVG}
+          <span class="brand-wordmark">NAUTILUS<span>CODEX</span></span>
+        </a>
         ${centerSearchHtml}
         <div class="nav-right" id="updatedAt">${statusHtml}</div>
       </div>
       <div class="nav-links-row">
         <div class="nav-links">
-          <a class="nav-link ${activeNavKey === "home" ? "active" : ""}" data-nav="home" href="index.html">搜尋</a>
-          <span class="nav-divider"></span>
           <a class="nav-link ${activeNavKey === "watchlist" ? "active" : ""}" data-nav="watchlist" href="ranking.html?cat=watchlist">★ 收藏</a>
           <a class="nav-link ${activeNavKey === "ducats" ? "active" : ""}" data-nav="ducats" href="ranking.html?cat=ducats">${DUCAT_ICON_SVG}<span>杜卡德掃貨</span></a>
           <a class="nav-link ${activeNavKey === "profit" ? "active" : ""}" data-nav="profit" href="ranking.html?cat=profit">💰 賺錢 CP 榜</a>
@@ -236,6 +238,28 @@ function renderNavbar(activeNavKey) {
 
 function renderNavbarEarly(forcedKey) {
   renderNavbar(forcedKey || detectEarlyNavKey());
+}
+
+function renderSiteFooter() {
+  const footerEl = document.getElementById("siteFooter");
+  if (!footerEl || footerEl.dataset.rendered === "1") return;
+  footerEl.innerHTML = `
+    <div class="footer-inner">
+      <div class="footer-brand-row">
+        ${NAUTILUS_EMBLEM_SVG}
+        <strong>NAUTILUS CODEX ・ 鸚鵡螺星圖資料庫</strong>
+        <span class="footer-tag">非營利繁中社群資料站</span>
+      </div>
+      <p class="footer-note">
+        本站為玩家自製之非官方資料彙整與分析工具，非交易平台，與 Digital Extremes Ltd. 或 Warframe.market 無官方隸屬關係。Warframe 與相關遊戲名稱、圖像皆為 Digital Extremes Ltd. 之註冊商標。
+      </p>
+      <p class="footer-credits">
+        市場行情與交易連結來源：<a href="https://warframe.market/" target="_blank" rel="noopener">Warframe.market</a>
+        ｜ 遊戲資料與繁體中文條目：<a href="https://wiki.warframe.com/" target="_blank" rel="noopener">Warframe Public Export</a> & <a href="https://github.com/WFCD/warframe-items" target="_blank" rel="noopener">WFCD</a>
+      </p>
+    </div>
+  `;
+  footerEl.dataset.rendered = "1";
 }
 
 /* ==================== 頁面過場動畫與載入閃爍消除 ==================== */
@@ -285,6 +309,7 @@ function bindPageTransitions() {
 }
 
 function finishPageLoad() {
+  renderSiteFooter();
   bindPageTransitions();
   const loader = document.getElementById("pageLoader");
   requestAnimationFrame(() => {
@@ -887,7 +912,7 @@ function calcProfitMetrics(item, range, mode) {
   return { score, turnover, dailyVol, tier, label, reason, badgeClass };
 }
 
-/* ==================== 全站顯眼搜尋下拉選單（仿 WFM，空白聚焦列熱門品項） ==================== */
+/* ==================== 全站顯眼搜尋下拉選單（空白聚焦列熱門品項） ==================== */
 function bindGlobalSearch(inputId, clearId, dropdownId, btnId) {
   const inputEl = document.getElementById(inputId);
   const clearEl = document.getElementById(clearId);

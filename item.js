@@ -6,6 +6,8 @@ let chartRank = "r0";
 let priceChart = null;
 let volChart = null;
 
+const REWARD_TIER_ORDER = { gold: 1, silver: 2, bronze: 3 };
+
 function syncItemUrl() {
   if (!activeItem) return;
   const params = new URLSearchParams();
@@ -250,9 +252,9 @@ function renderDetailTelemetry(item, rankKey) {
   }
 
   document.getElementById("detailTelemetry").innerHTML = `
-    <div class="tele-box">
+    <div class="tele-box tele-center">
       <div class="tele-label">稀有度</div>
-      <div class="tele-val accent">${rarityText}</div>
+      <div class="tele-val accent tele-val-lg">${rarityText}</div>
     </div>
     <div class="tele-box">
       <div class="tele-label">交易稅</div>
@@ -479,16 +481,60 @@ function resolveRelicSlugFromText(locText) {
   return "";
 }
 
+function inferRelicTierFromChance(chStr) {
+  const m = String(chStr || "").match(/(\d+(?:\.\d+)?)%/);
+  if (!m) return "";
+  const pct = Number(m[1]);
+  if (pct <= 5) return "gold";
+  if (pct <= 15) return "silver";
+  return "bronze";
+}
+
+function buildDropTierBadge(tier) {
+  if (tier === "gold") return `<span class="drop-tier-badge tier-gold" title="稀有獎勵（金賞）">金賞</span>`;
+  if (tier === "silver") return `<span class="drop-tier-badge tier-silver" title="罕見獎勵（銀賞）">銀賞</span>`;
+  if (tier === "bronze") return `<span class="drop-tier-badge tier-bronze" title="普通獎勵（銅賞）">銅賞</span>`;
+  return "";
+}
+
+function getRelicMarketPriceInfo(relicSlug, itemBySlug) {
+  const rel = relicSlug ? itemBySlug.get(relicSlug) : null;
+  if (!rel) {
+    return {
+      priceHtml: `<span class="drop-price-none">暫無價格</span>`,
+      tip: ""
+    };
+  }
+  const r0_48 = getMetric(rel, "48h", "r0");
+  const rad_48 = getMetric(rel, "48h", "max");
+  const r0_90 = getMetric(rel, "90d", "r0");
+  const rad_90 = getMetric(rel, "90d", "max");
+
+  let priceHtml = `<span class="drop-price-none">無成交</span>`;
+  if (r0_48.avg > 0) {
+    priceHtml = `<span class="drop-relic-price">${platHtml(r0_48.avg)}</span>`;
+  } else if (rad_48.avg > 0) {
+    priceHtml = `<span class="drop-relic-price">${platHtml(rad_48.avg)}<span class="drop-price-note">光輝</span></span>`;
+  } else if (r0_90.avg > 0) {
+    priceHtml = `<span class="drop-relic-price is-90d">${platHtml(r0_90.avg)}<span class="drop-price-note">90天</span></span>`;
+  } else if (rad_90.avg > 0) {
+    priceHtml = `<span class="drop-relic-price is-90d">${platHtml(rad_90.avg)}<span class="drop-price-note">光輝</span></span>`;
+  }
+
+  const tip = `48h 完整 ${r0_48.avg > 0 ? r0_48.avg + " 白金" : "無成交"} ｜ 光輝 ${rad_48.avg > 0 ? rad_48.avg + " 白金" : "無成交"}`;
+  return { priceHtml, tip };
+}
+
 function buildRelicRewardsHtml(descText) {
   const byName = new Map();
   if (window.WF_DATA && Array.isArray(window.WF_DATA.items)) {
     window.WF_DATA.items.forEach(it => {
-      if (it.name) byName.set(it.name.trim(), it.slug);
+      if (it.name) byName.set(it.name.trim(), it);
     });
   }
 
   return descText.split("\n").map(line => {
-    const m = line.match(/^(金（稀有）|銀（罕見）|銅（普通）)：(.*)$/);
+    const m = line.match(/^(金賞?（稀有）|銀賞?（罕見）|銅賞?（普通）)：(.*)$/);
     if (!m) {
       return `<div class="relic-reward-line">${escapeHtml(line)}</div>`;
     }
@@ -496,9 +542,11 @@ function buildRelicRewardsHtml(descText) {
     const cls = tierLabel.startsWith("金") ? "tier-rare" : (tierLabel.startsWith("銀") ? "tier-uncommon" : "tier-common");
     const itemsHtml = m[2].split("、").map(rawName => {
       const n = rawName.trim();
-      const targetSlug = byName.get(n) || byName.get(n.replace(/\s*藍圖$/, ""));
-      if (targetSlug) {
-        return `<a class="relic-reward-chip" href="item.html?slug=${encodeURIComponent(targetSlug)}&from=prime_part">${escapeHtml(n)} ↗</a>`;
+      const targetItem = byName.get(n) || byName.get(n.replace(/\s*藍圖$/, ""));
+      if (targetItem) {
+        const p48 = getMetric(targetItem, "48h", "max").avg;
+        const priceTip = p48 > 0 ? `（48h 均價 ${p48} 白金）` : "";
+        return `<a class="relic-reward-chip" href="item.html?slug=${encodeURIComponent(targetItem.slug)}&from=prime_part" title="${escapeHtml(n)}${priceTip}">${escapeHtml(n)} ↗</a>`;
       }
       return `<span class="relic-reward-chip static">${escapeHtml(n)}</span>`;
     }).join("");
@@ -521,7 +569,7 @@ function renderDetailDropsTab(item, wikiUrl) {
 
   let descHtml = "";
   if (item.description) {
-    if (item.category === "relic" && /金（稀有）|銀（罕見）|銅（普通）/.test(item.description)) {
+    if (item.category === "relic" && /金賞?（稀有）|銀賞?（罕見）|銅賞?（普通）/.test(item.description)) {
       descHtml = `
         <div class="subpanel-box">
           <div class="subpanel-title"><span>${descTitle}</span></div>
@@ -539,26 +587,49 @@ function renderDetailDropsTab(item, wikiUrl) {
   }
 
   const dropTitle = item.category === "prime_part"
-    ? "對應遺物來源（點擊遺物可直接跳轉）"
-    : (PRIME_COMPARE_CATS.has(item.category) ? "各部件對應遺物來源（點擊遺物可直接跳轉）" : "主要掉落來源");
+    ? "對應遺物來源（依金銀銅賞排序・附遺物 48h 均價）"
+    : (PRIME_COMPARE_CATS.has(item.category) ? "各部件對應遺物來源（依金銀銅賞排序・附遺物 48h 均價）" : "主要掉落來源");
 
   let dropsHtml = "";
   if (Array.isArray(item.drops) && item.drops.length > 0) {
-    const list = item.drops.map(d => {
+    const itemBySlug = new Map();
+    if (window.WF_DATA && Array.isArray(window.WF_DATA.items)) {
+      window.WF_DATA.items.forEach(it => itemBySlug.set(it.slug, it));
+    }
+
+    const parsedDrops = item.drops.map((d, idx) => {
       const rawLoc = d.location || d[0] || "";
       const rawCh = d.chance || d[1] || "";
       const relicSlug = d.slug || d[2] || resolveRelicSlugFromText(rawLoc);
+      const rewardTier = d.tier || d[3] || (relicSlug ? inferRelicTierFromChance(rawCh) : "");
+      return { rawLoc, rawCh, relicSlug, rewardTier, idx };
+    });
+
+    // 若包含遺物來源，強制依 金賞(1) -> 銀賞(2) -> 銅賞(3) 排序
+    if (parsedDrops.some(x => x.relicSlug)) {
+      parsedDrops.sort((a, b) => {
+        const oa = REWARD_TIER_ORDER[a.rewardTier] || 9;
+        const ob = REWARD_TIER_ORDER[b.rewardTier] || 9;
+        if (oa !== ob) return oa - ob;
+        return a.idx - b.idx;
+      });
+    }
+
+    const list = parsedDrops.map(({ rawLoc, rawCh, relicSlug, rewardTier }) => {
       const loc = escapeHtml(rawLoc);
       const ch = escapeHtml(rawCh);
 
       if (relicSlug) {
+        const tierBadgeHtml = buildDropTierBadge(rewardTier);
+        const priceInfo = getRelicMarketPriceInfo(relicSlug, itemBySlug);
+        const tipText = priceInfo.tip ? `${rawLoc}（${priceInfo.tip}）` : `點擊查看 ${rawLoc}`;
         return `
           <a class="drop-item-card drop-item-link"
              href="item.html?slug=${encodeURIComponent(relicSlug)}&from=relic"
-             title="點擊查看 ${loc} 的價格與掉落位置">
-            <span class="drop-loc-text"><span class="drop-relic-dot"></span>${loc}</span>
+             title="${escapeHtml(tipText)}">
+            <span class="drop-loc-text">${tierBadgeHtml || '<span class="drop-relic-dot"></span>'}<span class="drop-loc-name">${loc}</span></span>
             <span class="drop-right-group">
-              ${ch ? `<strong class="drop-chance">${ch}</strong>` : ""}
+              ${priceInfo.priceHtml}
               <span class="drop-jump-arrow">前往 →</span>
             </span>
           </a>
@@ -566,7 +637,7 @@ function renderDetailDropsTab(item, wikiUrl) {
       }
       return `
         <div class="drop-item-card">
-          <span class="drop-loc-text">${loc}</span>
+          <span class="drop-loc-text"><span class="drop-loc-name">${loc}</span></span>
           <strong class="drop-chance">${ch}</strong>
         </div>
       `;
@@ -575,7 +646,7 @@ function renderDetailDropsTab(item, wikiUrl) {
     dropsHtml = `
       <div class="subpanel-box">
         <div class="subpanel-title">
-          <span>${dropTitle}（顯示前 ${item.drops.length} 項）</span>
+          <span>${dropTitle}（顯示前 ${parsedDrops.length} 項）</span>
           <a class="mini-btn" href="${wikiUrl}" target="_blank" rel="noopener">完整掉落見官方 Wiki ↗</a>
         </div>
         <div class="drop-list">${list}</div>
@@ -587,7 +658,7 @@ function renderDetailDropsTab(item, wikiUrl) {
       ? (item.category === "relic"
           ? "此遺物目前查無常駐任務掉落（可能已進入 Prime 寶庫或僅由 Prime 重生兌換）。"
           : "此物品查無常駐任務掉落表（可能為集團／NPC 商店兌換、虛空商人、活動限定或入庫品），可點右上角前往官方 Wiki 確認取得方式。")
-      : "目前 <code>data.js</code> 尚未同步交易稅、中文描述與掉落表。<br/>請在終端機執行 <code>python fetch_data.py --meta</code>（約 8～12 秒）即可完成寫入。";
+      : "目前 <code>data.js</code> 尚未同步交易稅、中文描述與掉落表。<br/>請在終端機執行 <code>python fetch_data.py --meta</code>（約 10～15 秒）即可完成寫入。";
 
     dropsHtml = `
       <div class="subpanel-box">
@@ -653,9 +724,9 @@ function renderCharts() {
     datasets.push({
       label: "唐奇安通道",
       data: dTops,
-      borderColor: "#36a39e",
+      borderColor: "#38bdf8",
       borderWidth: 0,
-      backgroundColor: "rgba(54, 163, 158, 0.16)",
+      backgroundColor: "rgba(56, 189, 248, 0.14)",
       pointRadius: 0,
       fill: "-1",
       tension: 0.25,
@@ -667,8 +738,8 @@ function renderCharts() {
     datasets.push({
       label: "簡易移動平均",
       data: smas,
-      borderColor: "#9aa5b1",
-      backgroundColor: "#9aa5b1",
+      borderColor: "#94a3b8",
+      backgroundColor: "#94a3b8",
       borderWidth: 1.6,
       pointRadius: 0,
       pointHoverRadius: 4,
@@ -681,8 +752,8 @@ function renderCharts() {
     datasets.push({
       label: "平均價格",
       data: avgs,
-      borderColor: "#e05d6f",
-      backgroundColor: "#e05d6f",
+      borderColor: "#f43f5e",
+      backgroundColor: "#f43f5e",
       borderWidth: 1.8,
       pointRadius: 0,
       pointHoverRadius: 4,
@@ -695,8 +766,8 @@ function renderCharts() {
     datasets.push({
       label: "中價",
       data: medians,
-      borderColor: "#5294ff",
-      backgroundColor: "#5294ff",
+      borderColor: "#e5c158",
+      backgroundColor: "#e5c158",
       borderWidth: 2,
       pointRadius: 0,
       pointHoverRadius: 5,
@@ -715,20 +786,20 @@ function renderCharts() {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: "#1b2329",
-          borderColor: "#2e3b44",
+          backgroundColor: "#0e1624",
+          borderColor: "#24344d",
           borderWidth: 1,
-          multiKeyBackground: "#1b2329",
+          multiKeyBackground: "#0e1624",
           boxPadding: 6,
           filter: (item) => item.dataset.label !== "唐奇安下軌",
           callbacks: {
             labelColor: (ctx) => {
               const lbl = ctx.dataset.label;
-              if (lbl === "中價") return { borderColor: "#5294ff", backgroundColor: "#5294ff", borderRadius: 2 };
-              if (lbl === "簡易移動平均") return { borderColor: "#9aa5b1", backgroundColor: "#9aa5b1", borderRadius: 2 };
-              if (lbl === "平均價格") return { borderColor: "#e05d6f", backgroundColor: "#e05d6f", borderRadius: 2 };
-              if (lbl === "唐奇安通道") return { borderColor: "#36a39e", backgroundColor: "rgba(54, 163, 158, 0.65)", borderRadius: 2 };
-              return { borderColor: "#36a39e", backgroundColor: "#36a39e", borderRadius: 2 };
+              if (lbl === "中價") return { borderColor: "#e5c158", backgroundColor: "#e5c158", borderRadius: 2 };
+              if (lbl === "簡易移動平均") return { borderColor: "#94a3b8", backgroundColor: "#94a3b8", borderRadius: 2 };
+              if (lbl === "平均價格") return { borderColor: "#f43f5e", backgroundColor: "#f43f5e", borderRadius: 2 };
+              if (lbl === "唐奇安通道") return { borderColor: "#38bdf8", backgroundColor: "rgba(56, 189, 248, 0.55)", borderRadius: 2 };
+              return { borderColor: "#38bdf8", backgroundColor: "#38bdf8", borderRadius: 2 };
             },
             label: (ctx) => {
               if (ctx.dataset.label === "唐奇安通道") {
@@ -744,8 +815,8 @@ function renderCharts() {
       scales: {
         x: { display: false },
         y: {
-          grid: { color: "rgba(255,255,255,0.05)", borderDash: [3, 3] },
-          ticks: { color: "#7f8d99", font: { size: 11 } }
+          grid: { color: "rgba(148,163,184,0.08)", borderDash: [3, 3] },
+          ticks: { color: "#8b9bb4", font: { size: 11 } }
         }
       }
     }
@@ -758,8 +829,8 @@ function renderCharts() {
       datasets: [{
         label: "成交數量",
         data: vols,
-        backgroundColor: "rgba(54, 163, 158, 0.6)",
-        hoverBackgroundColor: "#36a39e",
+        backgroundColor: "rgba(56, 189, 248, 0.55)",
+        hoverBackgroundColor: "#38bdf8",
         borderRadius: 2,
         maxBarThickness: 12,
       }]
@@ -770,13 +841,13 @@ function renderCharts() {
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: "#1b2329",
-          borderColor: "#2e3b44",
+          backgroundColor: "#0e1624",
+          borderColor: "#24344d",
           borderWidth: 1,
-          multiKeyBackground: "#1b2329",
+          multiKeyBackground: "#0e1624",
           boxPadding: 6,
           callbacks: {
-            labelColor: () => ({ borderColor: "#36a39e", backgroundColor: "#36a39e", borderRadius: 2 }),
+            labelColor: () => ({ borderColor: "#38bdf8", backgroundColor: "#38bdf8", borderRadius: 2 }),
             label: (ctx) => `成交數量: ${ctx.parsed.y} 筆`
           }
         }
@@ -784,13 +855,13 @@ function renderCharts() {
       scales: {
         x: {
           grid: { display: false },
-          ticks: { color: "#7f8d99", font: { size: 11 }, maxTicksLimit: 12, maxRotation: 25 }
+          ticks: { color: "#8b9bb4", font: { size: 11 }, maxTicksLimit: 12, maxRotation: 25 }
         },
         y: {
           position: "right",
           beginAtZero: true,
-          grid: { color: "rgba(255,255,255,0.05)" },
-          ticks: { color: "#7f8d99", font: { size: 11 }, precision: 0 }
+          grid: { color: "rgba(148,163,184,0.08)" },
+          ticks: { color: "#8b9bb4", font: { size: 11 }, precision: 0 }
         }
       }
     }
@@ -830,9 +901,8 @@ function initItemPage() {
   }
 
   activeItem = item;
-  document.title = `${item.name} | Warframe Market`;
+  document.title = `${item.name} | Nautilus Codex`;
 
-  // 仿 WFM：自動把目前物品名稱帶入頂部中央搜尋欄，方便快速清除改搜其他物品
   const navSearchInput = document.getElementById("navSearchInput");
   const clearNavSearch = document.getElementById("clearNavSearch");
   if (navSearchInput) {
