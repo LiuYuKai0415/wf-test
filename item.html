@@ -15,25 +15,12 @@
 
   <div class="container">
     <div class="search-page compact">
-      <div class="search-top-area">
-        <div class="search-bar-row">
-          <a class="back-btn hidden" id="backToRankBtn" href="ranking.html?cat=all">← 返回排行榜</a>
-          <div class="search-box-wrap">
-            <input
-              type="text"
-              id="heroSearchInput"
-              class="hero-search-input"
-              placeholder="搜尋其他物品（中文或英文，例如：充沛賦能、迅發電漿炮、古紀...）"
-              autocomplete="off"
-            />
-            <button class="clear-search-btn hidden" id="clearHeroSearch" title="清除">×</button>
-            <div class="search-dropdown hidden" id="searchDropdown"></div>
-          </div>
-        </div>
+      <div class="item-top-nav hidden" id="itemTopNav">
+        <a class="back-btn" id="backToRankBtn" href="ranking.html?cat=all">← 返回排行榜</a>
       </div>
 
       <div id="itemNotFound" class="item-detail-card hidden" style="padding:36px; text-align:center; color:var(--muted);">
-        找不到對應的物品，請使用上方搜尋欄重新查詢，或點選上方分類選單瀏覽。
+        找不到對應的物品，請使用上方中央搜尋欄重新查詢，或點選分類選單瀏覽。
       </div>
 
       <div id="detailPanel" class="item-detail-card hidden">
@@ -70,7 +57,7 @@
             <button class="detail-tab-btn" data-tab="drops" onclick="switchDetailTab('drops')">📦 掉落與資訊</button>
           </div>
           <div class="detail-tab-actions">
-            <a class="wfm-primary-btn" id="detailWfmLink" href="#" target="_blank" rel="noopener">前往 WFM 即時訂單 ↗</a>
+            <a class="wfm-primary-btn" id="detailWfmLink" href="#" target="_blank" rel="noopener">前往購買 ↗</a>
           </div>
         </div>
 

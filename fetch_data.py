@@ -8,18 +8,20 @@ import requests
 
 # 指令模式：
 #   python fetch_data.py           -> 預設 --smart（中高流動 >= 3 筆每日更新、低流動假日更新、自動補齊遺物精煉分層）
-#   python fetch_data.py --meta    -> 約 5~10 秒！不重抓價格，立刻補齊交易稅、掉落表、描述、稀有度、遺物紀元與杜卡德金幣
+#   python fetch_data.py --meta    -> 約 8~12 秒！不重抓價格，立刻更新 Prime 部件零件圖、缺圖修復、中文掉落表、遺物反向連結、交易稅與杜卡德
 #   python fetch_data.py --relics  -> 只更新所有遺物的 4 階精煉價格（完整/優良/無瑕/光輝，約 4 分鐘）
 #   python fetch_data.py --all     -> 全站全部強制重抓
 #   python fetch_data.py --resume  -> 只補未抓過的新物品
 MODE = sys.argv[1] if len(sys.argv) > 1 else "--smart"
 
-ACTIVE_VOL_THRESHOLD = 3   # >= 3 筆/48h：中高流動（合併為同一組）
-ACTIVE_VOL_HOURS = 18      # 中高流動超過 18 小時就更新
-LOW_VOL_HOURS = 168        # 低流動平日超過 7 天更新
-WEEKEND_MIN_HOURS = 24     # 假日（週六/週日）滿 24 小時即納入低流動更新
-
+ACTIVE_VOL_THRESHOLD = 3
+ACTIVE_VOL_HOURS = 18
+LOW_VOL_HOURS = 168
+WEEKEND_MIN_HOURS = 24
 AUTOSAVE_EVERY = 50
+
+WFM_ASSET_BASE = "https://warframe.market/static/assets/"
+WFCD_IMG_BASE = "https://cdn.warframestat.us/img/"
 
 HEADERS = {
     "Accept": "application/json",
@@ -29,7 +31,318 @@ HEADERS = {
 }
 
 RARITY_SET = {"common", "uncommon", "rare", "legendary"}
-RELIC_TIER_RE = re.compile(r"^(.*?Relic)\s*\((Intact|Exceptional|Flawless|Radiant)\)$", re.IGNORECASE)
+RELIC_ENTRY_RE = re.compile(r"^(.*?)\s+(Intact|Exceptional|Flawless|Radiant)$", re.IGNORECASE)
+RELIC_DROP_RE = re.compile(r"^((?:Lith|Meso|Neo|Axi|Requiem|Vanguard)\s+[A-Z0-9]+)\s+Relic(?:\s*\((Intact|Exceptional|Flawless|Radiant)\))?$", re.IGNORECASE)
+
+ERA_ZH = {
+    "lith": "古紀",
+    "meso": "前紀",
+    "neo": "中紀",
+    "axi": "後紀",
+    "requiem": "安魂",
+    "vanguard": "先鋒",
+}
+
+ERA_ORDER = {"lith": 1, "meso": 2, "neo": 3, "axi": 4, "requiem": 5, "vanguard": 6}
+
+# 用於辨識 Prime 散件的部件類型（較長字尾優先比對）
+PART_ICON_SUFFIXES = [
+    "neuroptics_blueprint",
+    "chassis_blueprint",
+    "systems_blueprint",
+    "harness_blueprint",
+    "wings_blueprint",
+    "upper_limb",
+    "lower_limb",
+    "left_gauntlet",
+    "right_gauntlet",
+    "neuroptics",
+    "chassis",
+    "systems",
+    "harness",
+    "wings",
+    "cerebrum",
+    "carapace",
+    "receiver",
+    "barrel",
+    "stock",
+    "blade",
+    "handle",
+    "hilt",
+    "guard",
+    "gauntlet",
+    "grip",
+    "string",
+    "link",
+    "pouch",
+    "stars",
+    "head",
+    "ornament",
+    "disc",
+    "buckle",
+    "band",
+    "chain",
+    "boot",
+    "motor",
+    "rivet",
+    "blueprint",
+]
+
+LOC_PHRASES = [
+    ("Temporal Archimedea", "時光科研"),
+    ("Deep Archimedea", "深層科研"),
+    ("Elite Sanctuary Onslaught", "菁英聖殿突襲"),
+    ("Sanctuary Onslaught", "聖殿突襲"),
+    ("Sanctum Anatomica", "解剖聖所"),
+    ("Kuva Fortress", "赤毒要塞"),
+    ("Cambion Drift", "魔胎之境"),
+    ("Orb Vallis", "奧布山谷"),
+    ("Plains of Eidolon", "夜靈平野"),
+    ("Zariman Ten Zero", "扎日曼號"),
+    ("The Circuit", "無盡迴廊"),
+    ("Steel Path", "鋼鐵之路"),
+    ("Mobile Defense", "移動防禦"),
+    ("Mirror Defense", "鏡像防禦"),
+    ("Stage Defense", "舞台防禦"),
+    ("Shrine Defense", "祭壇防禦"),
+    ("Conjunction Survival", "聯結生存"),
+    ("Infested Salvage", "資源回收"),
+    ("Void Cascade", "虛空覆湧"),
+    ("Void Flood", "虛空洪流"),
+    ("Void Armageddon", "虛空決戰"),
+    ("Legacyte Harvest", "遺屍收割"),
+    ("Hell-Scrub", "淨化地獄"),
+    ("Legendary Rewards", "傳說獎勵"),
+    ("Gold Rewards", "黃金獎勵"),
+    ("Silver Rewards", "白銀獎勵"),
+    ("Bronze Rewards", "青銅獎勵"),
+    ("Veil Proxima", "面紗比鄰星"),
+    ("Pluto Proxima", "冥王星比鄰星"),
+    ("Neptune Proxima", "海王星比鄰星"),
+    ("Saturn Proxima", "土星比鄰星"),
+    ("Venus Proxima", "金星比鄰星"),
+    ("Earth Proxima", "地球比鄰星"),
+    ("Dark Sector", "黑暗星區"),
+    ("Nightmare Mode", "惡夢任務"),
+    ("Nightmare", "惡夢任務"),
+    ("Arbitrations", "仲裁"),
+    ("Arbitration", "仲裁"),
+    ("Netracells", "網格"),
+    ("Netracell", "網格"),
+    ("Höllvania", "霍爾瓦尼亞"),
+    ("Hollvania", "霍爾瓦尼亞"),
+    ("Duviri", "雙衍王境"),
+    ("Zariman", "扎日曼"),
+    ("Deimos", "火衛二"),
+    ("Necralisk", "亡骸殿"),
+    ("Fortuna", "福爾圖娜"),
+    ("Cetus", "希圖斯"),
+    ("Mercury", "水星"),
+    ("Venus", "金星"),
+    ("Earth", "地球"),
+    ("Lua", "月球"),
+    ("Mars", "火星"),
+    ("Phobos", "火衛一"),
+    ("Ceres", "穀神星"),
+    ("Jupiter", "木星"),
+    ("Europa", "歐羅巴"),
+    ("Saturn", "土星"),
+    ("Uranus", "天王星"),
+    ("Neptune", "海王星"),
+    ("Pluto", "冥王星"),
+    ("Sedna", "賽德娜"),
+    ("Eris", "鬩神星"),
+    ("Void", "虛空"),
+    ("Survival", "生存"),
+    ("Defense", "防禦"),
+    ("Interception", "攔截"),
+    ("Disruption", "中斷"),
+    ("Exterminate", "殲滅"),
+    ("Capture", "捕獲"),
+    ("Sabotage", "破壞"),
+    ("Rescue", "救援"),
+    ("Excavation", "挖掘"),
+    ("Defection", "叛逃"),
+    ("Spy", "間諜"),
+    ("Alchemy", "煉金"),
+    ("Ascension", "揚升"),
+    ("Assassination", "刺殺"),
+    ("Hijack", "劫持"),
+    ("Skirmish", "前哨戰"),
+    ("Volatile", "爆發"),
+    ("Orphix", "奧菲斯"),
+    ("Bounties", "賞金任務"),
+    ("Bounty", "賞金"),
+    ("Final", "最終"),
+    ("Caches", "儲藏箱"),
+    ("Cache", "儲藏箱"),
+    ("Rewards", "獎勵"),
+    ("Reward", "獎勵"),
+    ("Eidolon Hydrolyst", "夜靈水力使"),
+    ("Eidolon Gantulyst", "夜靈巨力使"),
+    ("Eidolon Teralyst", "夜靈兆力使"),
+    ("Profit-Taker", "利潤收割者"),
+    ("Exploiter Orb", "剝削者圓蛛"),
+    ("Acolyte", "追隨者"),
+    ("Demolisher", "爆破使"),
+    ("Thumper", "重擊者"),
+    ("Ropalolyst", "羅帕洛爾"),
+    ("Stalker", "追獵者"),
+    ("Syndicate", "集團"),
+    ("Relic Pack", "遺物組合包"),
+    ("Baro Ki'Teer", "虛空商人"),
+    ("Operational Supply", "行動補給"),
+    ("Plague Star", "瘟疫之星"),
+]
+
+DESC_SENTENCE_PATTERNS = [
+    (r"Featuring altered mod polarities for greater customization\.?", "具備額外改動的 Mod 極性槽，提供更高的配裝自由度。"),
+    (r"Gain\s+([+\-]?\d+(?:\.\d+)?%?)\s+weapon Critical Chance for\s+(\d+(?:\.\d+)?)s,\s*when using abilities to inflict\s+(\w+)\s+Status effect on enemies\.?",
+     r"使用技能對敵人觸發\3異常狀態時，獲得 \1 武器暴擊機率，持續 \2 秒。"),
+    (r"Maximum\s+(\d+)x?\s+stacks?\.?", r"最多疊加 \1 層。"),
+    (r"Max(?:imum)?\s+(\d+)\s+stacks?\.?", r"最多疊加 \1 層。"),
+    (r"Stacks up to\s+(\d+)x?\.?", r"最多疊加 \1 層。"),
+    (r"\+(\d+)\s+Arcane Revive", r"+\1 賦能復活"),
+    (r"On\s+Critical Hit:", "暴擊時："),
+    (r"On\s+Headshot Kill:", "爆頭擊殺時："),
+    (r"On\s+Headshot:", "爆頭時："),
+    (r"On\s+Weakpoint Kill:", "弱點擊殺時："),
+    (r"On\s+Weakpoint Hit:", "命中弱點時："),
+    (r"On\s+Melee Kill:", "近戰擊殺時："),
+    (r"On\s+Kill:", "擊殺時："),
+    (r"On\s+Reload:", "裝填時："),
+    (r"On\s+Ability Cast:", "施放技能時："),
+    (r"On\s+Energy Pickup:", "拾取能量球時："),
+    (r"On\s+Health Pickup:", "拾取生命球時："),
+    (r"On\s+Damaged:", "受到傷害時："),
+    (r"On\s+Shield Damaged:", "護盾受損時："),
+    (r"On\s+Finisher:", "處決時："),
+    (r"On\s+Parry:", "格擋時："),
+    (r"On\s+Status Effect:", "觸發異常狀態時："),
+    (r"On\s+Equip:", "裝備時："),
+    (r"On\s+Hit:", "命中時："),
+    (r"On\s+Aim:", "瞄準時："),
+    (r"While Aiming:", "瞄準期間："),
+    (r"While Airborne:", "滯空期間："),
+    (r"(\d+(?:\.\d+)?%)\s+chance\s+to\s+resist\s+a\s+(\w+)\s+Status Effect", r"\1 機率抵抗\2異常狀態"),
+    (r"(\d+(?:\.\d+)?%)\s+chance\s+to\s+replenish\s+(\d+)\s+Energy\s+to\s+yourself\s+and\s+allies\s+within\s+(\d+)m\.?", r"\1 機率為自身與 \3 公尺內隊友恢復 \2 能量。"),
+    (r"(\d+(?:\.\d+)?%)\s+chance\s+for\s+([+\-]?\d+(?:\.\d+)?%?)\s+([A-Za-z ]+?)\s+for\s+(\d+(?:\.\d+)?)s", r"\1 機率獲得 \2 \3，持續 \4 秒"),
+    (r"for\s+(\d+(?:\.\d+)?)s\b", r"，持續 \1 秒"),
+    (r"within\s+(\d+(?:\.\d+)?)m\b", r"在 \1 公尺內"),
+    (r"Cooldown:\s*(\d+(?:\.\d+)?)s", r"冷卻時間：\1 秒"),
+]
+
+DESC_TERMS = [
+    ("Weapon Critical Chance", "武器暴擊機率"),
+    ("Critical Chance", "暴擊機率"),
+    ("Critical Damage", "暴擊傷害"),
+    ("Status Chance", "異常觸發機率"),
+    ("Status Duration", "異常持續時間"),
+    ("Status Effect", "異常狀態"),
+    ("Ability Strength", "技能強度"),
+    ("Ability Duration", "技能持續時間"),
+    ("Ability Efficiency", "技能效率"),
+    ("Ability Range", "技能範圍"),
+    ("Attack Speed", "攻擊速度"),
+    ("Fire Rate", "射速"),
+    ("Reload Speed", "裝填速度"),
+    ("Projectile Speed", "彈道速度"),
+    ("Sprint Speed", "衝刺速度"),
+    ("Parkour Velocity", "跑酷速度"),
+    ("Movement Speed", "移動速度"),
+    ("Casting Speed", "施放速度"),
+    ("Shield Recharge", "護盾回復速度"),
+    ("Shield Capacity", "護盾容量"),
+    ("Max Energy", "最大能量"),
+    ("Max Health", "最大生命值"),
+    ("Health Regeneration", "生命恢復"),
+    ("Energy Regeneration", "能量恢復"),
+    ("Melee Damage", "近戰傷害"),
+    ("Primary Damage", "主武器傷害"),
+    ("Secondary Damage", "副武器傷害"),
+    ("Base Damage", "基礎傷害"),
+    ("Headshot Multiplier", "爆頭倍率"),
+    ("Ammo Maximum", "最大彈藥量"),
+    ("Magazine Capacity", "彈匣容量"),
+    ("Combo Duration", "連擊持續時間"),
+    ("Initial Combo", "初始連擊"),
+    ("Heavy Attack", "重擊"),
+    ("Punch Through", "穿透"),
+    ("Multishot", "多重射擊"),
+    ("Accuracy", "精準度"),
+    ("Recoil", "後座力"),
+    ("Overguard", "超宏防護"),
+    ("Overshields", "過載護盾"),
+    ("Shields", "護盾"),
+    ("Shield", "護盾"),
+    ("Health", "生命值"),
+    ("Armor", "護甲"),
+    ("Energy", "能量"),
+    ("Damage", "傷害"),
+    ("Range", "範圍"),
+    ("Heat", "火焰"),
+    ("Cold", "冰凍"),
+    ("Electricity", "電擊"),
+    ("Toxin", "毒素"),
+    ("Blast", "爆炸"),
+    ("Corrosive", "腐蝕"),
+    ("Gas", "毒氣"),
+    ("Magnetic", "磁力"),
+    ("Radiation", "輻射"),
+    ("Viral", "病毒"),
+    ("Impact", "衝擊"),
+    ("Puncture", "穿刺"),
+    ("Slash", "切割"),
+    ("Void", "虛空"),
+    ("Tau", "靈煞"),
+    ("Warframe", "戰甲"),
+    ("Primary", "主武器"),
+    ("Secondary", "副武器"),
+    ("Melee", "近戰"),
+    ("Rifle", "步槍"),
+    ("Shotgun", "霰彈槍"),
+    ("Pistol", "手槍"),
+    ("Sniper", "狙擊槍"),
+    ("Bow", "弓箭"),
+    ("Companion", "同伴"),
+    ("Allies", "隊友"),
+    ("Enemies", "敵人"),
+    ("Enemy", "敵人"),
+]
+
+PART_SUFFIX_ZH = [
+    ("Neuroptics Blueprint", "頭部神經光元 藍圖"),
+    ("Chassis Blueprint", "機體 藍圖"),
+    ("Systems Blueprint", "系統 藍圖"),
+    ("Harness Blueprint", "外甲 藍圖"),
+    ("Wings Blueprint", "機翼 藍圖"),
+    ("Neuroptics", "頭部神經光元"),
+    ("Chassis", "機體"),
+    ("Systems", "系統"),
+    ("Blueprint", "藍圖"),
+    ("Receiver", "槍機"),
+    ("Barrel", "槍管"),
+    ("Stock", "槍托"),
+    ("Link", "連接器"),
+    ("Blade", "刀刃"),
+    ("Handle", "握柄"),
+    ("Hilt", "握柄"),
+    ("Gauntlet", "拳套"),
+    ("Guard", "護手"),
+    ("Upper Limb", "上弓臂"),
+    ("Lower Limb", "下弓臂"),
+    ("Grip", "弓身"),
+    ("String", "弓弦"),
+    ("Pouch", "鏢袋"),
+    ("Stars", "飛鏢"),
+    ("Head", "錘頭"),
+    ("Ornament", "飾物"),
+    ("Disc", "圓盤"),
+    ("Carapace", "外殼"),
+    ("Cerebrum", "頭部"),
+    ("Buckle", "項圈扣"),
+    ("Band", "項圈帶"),
+]
 
 def norm_key(text):
     return re.sub(r"[^a-z0-9]+", "_", (text or "").lower().replace("&", "and")).strip("_")
@@ -43,11 +356,93 @@ def clean_wf_text(text):
     s = re.sub(r"\n{3,}", "\n\n", s)
     return s.strip()
 
-def fmt_pct(val):
+def to_pct(val):
     if not isinstance(val, (int, float)) or val <= 0:
+        return 0.0
+    return val * 100.0 if val <= 1.0 else float(val)
+
+def fmt_pct(pct):
+    if not isinstance(pct, (int, float)) or pct <= 0:
         return ""
-    pct = val * 100.0 if val <= 1.0 else float(val)
     return f"{pct:.2f}".rstrip("0").rstrip(".") + "%"
+
+def full_asset_url(path):
+    if not path:
+        return ""
+    if path.startswith("http://") or path.startswith("https://"):
+        return path
+    return WFM_ASSET_BASE + path.lstrip("/")
+
+def get_wfm_field(item, field):
+    i18n = item.get("i18n") or {}
+    zh = i18n.get("zh-hant") or {}
+    en = i18n.get("en") or {}
+    for src in (zh, en, item):
+        val = src.get(field)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+def detect_part_icon_key(slug):
+    for suf in PART_ICON_SUFFIXES:
+        if slug.endswith("_" + suf) or slug == suf:
+            return suf
+    return ""
+
+def fmt_relic_name_zh(base_name, relic_slug, slug_to_zh):
+    if relic_slug and relic_slug in slug_to_zh:
+        return slug_to_zh[relic_slug]
+    parts = (base_name or "").strip().split()
+    if len(parts) >= 2:
+        era_zh = ERA_ZH.get(parts[0].lower(), parts[0])
+        return f"{era_zh} {parts[1]} 遺物"
+    return base_name
+
+def translate_location_zh(loc, slug_to_zh, all_relic_slugs):
+    loc = clean_wf_text(loc)
+    m = RELIC_DROP_RE.match(loc)
+    if m:
+        base_name = m.group(1).strip()
+        cand_slug = norm_key(base_name) + "_relic"
+        valid_slug = cand_slug if cand_slug in all_relic_slugs else ""
+        return fmt_relic_name_zh(base_name, valid_slug, slug_to_zh), valid_slug
+
+    s = loc
+    s = re.sub(r"\bRotation\s+([A-C])\b", r"\1 輪", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bStage\s+(\d+)\b", r"第 \1 階段", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bTier\s+(\d+)\b", r"第 \1 階", s, flags=re.IGNORECASE)
+    for en, zh in LOC_PHRASES:
+        s = re.sub(re.escape(en), zh, s, flags=re.IGNORECASE)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s, ""
+
+def translate_desc_zh(text):
+    if not text:
+        return ""
+    s = clean_wf_text(text)
+    for pat, repl in DESC_SENTENCE_PATTERNS:
+        s = re.sub(pat, repl, s, flags=re.IGNORECASE)
+    for en, zh in DESC_TERMS:
+        s = re.sub(rf"\b{re.escape(en)}\b", zh, s, flags=re.IGNORECASE)
+    s = re.sub(r"\s+([，。、：！？])", r"\1", s)
+    s = re.sub(r"[ \t]{2,}", " ", s)
+    return s.strip()
+
+def translate_reward_item_zh(en_item_name, en_to_zh):
+    raw = clean_wf_text(en_item_name)
+    if not raw:
+        return ""
+    k = norm_key(raw)
+    if k in en_to_zh:
+        return en_to_zh[k]
+    if k.endswith("_blueprint") and k[:-len("_blueprint")] in en_to_zh:
+        return en_to_zh[k[:-len("_blueprint")]]
+    s = raw
+    for en_suf, zh_suf in PART_SUFFIX_ZH:
+        if s.lower().endswith(" " + en_suf.lower()):
+            s = s[:-(len(en_suf) + 1)] + " " + zh_suf
+            break
+    return s
 
 def extract_wfcd_desc(obj):
     level_stats = obj.get("levelStats")
@@ -56,16 +451,16 @@ def extract_wfcd_desc(obj):
         if isinstance(last, dict) and isinstance(last.get("stats"), list):
             lines = [clean_wf_text(s) for s in last["stats"] if clean_wf_text(s)]
             if lines:
-                return "\n".join(lines)
-    return clean_wf_text(obj.get("description") or "")
+                return translate_desc_zh("\n".join(lines))
+    raw_desc = clean_wf_text(obj.get("description") or "")
+    return translate_desc_zh(raw_desc) if raw_desc else ""
 
-def pack_drops(raw_drops, limit=12):
-    """整理掉落表：合併同遺物四階精煉機率、去重、依機率由高到低取前 N 筆"""
+def pack_drops(raw_drops, slug_to_zh, all_relic_slugs, limit=12):
     if not isinstance(raw_drops, list) or not raw_drops:
         return []
 
-    relic_groups = {}   # base_relic -> [min_pct, max_pct]
-    normal_groups = {}  # location -> [max_pct, fallback_text]
+    relic_groups = {}
+    normal_groups = {}
 
     for d in raw_drops:
         if not isinstance(d, dict):
@@ -73,45 +468,50 @@ def pack_drops(raw_drops, limit=12):
         loc = clean_wf_text(d.get("location") or "")
         if not loc:
             continue
-        raw_ch = d.get("chance")
-        pct = 0.0
-        if isinstance(raw_ch, (int, float)) and raw_ch > 0:
-            pct = raw_ch * 100.0 if raw_ch <= 1.0 else float(raw_ch)
+        pct = to_pct(d.get("chance"))
 
-        m = RELIC_TIER_RE.match(loc)
+        m = RELIC_DROP_RE.match(loc)
         if m:
             base = m.group(1).strip()
-            if base not in relic_groups:
-                relic_groups[base] = [pct, pct]
-            else:
-                if pct > 0 and (relic_groups[base][0] == 0 or pct < relic_groups[base][0]):
-                    relic_groups[base][0] = pct
-                if pct > relic_groups[base][1]:
-                    relic_groups[base][1] = pct
+            tier = (m.group(2) or "intact").lower()
+            cand_slug = norm_key(base) + "_relic"
+            valid_slug = cand_slug if cand_slug in all_relic_slugs else ""
+            g = relic_groups.setdefault(base, {"intact": 0.0, "rad": 0.0, "max_p": 0.0, "slug": valid_slug})
+            if tier == "intact":
+                g["intact"] = pct
+            elif tier == "radiant":
+                g["rad"] = pct
+            if pct > g["max_p"]:
+                g["max_p"] = pct
         else:
+            zh_loc, _ = translate_location_zh(loc, slug_to_zh, all_relic_slugs)
             fallback = d.get("rarity") or ""
-            if loc not in normal_groups or pct > normal_groups[loc][0]:
-                normal_groups[loc] = [pct, fallback]
+            if zh_loc not in normal_groups or pct > normal_groups[zh_loc][0]:
+                normal_groups[zh_loc] = [pct, fallback]
 
     rows = []
-    for base, (min_p, max_p) in relic_groups.items():
-        if max_p > 0:
-            if min_p > 0 and abs(max_p - min_p) >= 0.05:
-                ch_str = f"{fmt_pct(min_p)} ~ {fmt_pct(max_p)}"
-            else:
-                ch_str = fmt_pct(max_p)
+    for base, g in relic_groups.items():
+        zh_name = fmt_relic_name_zh(base, g["slug"], slug_to_zh)
+        if g["intact"] > 0 and g["rad"] > 0 and abs(g["rad"] - g["intact"]) >= 0.05:
+            ch_str = f"{fmt_pct(g['intact'])} → {fmt_pct(g['rad'])}"
         else:
-            ch_str = ""
-        rows.append((max_p, base, ch_str))
+            ch_str = fmt_pct(g["max_p"])
+        rows.append((g["max_p"], zh_name, ch_str, g["slug"]))
 
-    for loc, (max_p, fallback) in normal_groups.items():
+    for zh_loc, (max_p, fallback) in normal_groups.items():
         ch_str = fmt_pct(max_p) if max_p > 0 else fallback
-        rows.append((max_p, loc, ch_str))
+        rows.append((max_p, zh_loc, ch_str, ""))
 
     rows.sort(key=lambda x: (-x[0], x[1]))
-    return [[loc, ch_str] for _, loc, ch_str in rows[:limit]]
+    packed = []
+    for _, loc_str, ch_str, r_slug in rows[:limit]:
+        if r_slug:
+            packed.append([loc_str, ch_str, r_slug])
+        else:
+            packed.append([loc_str, ch_str])
+    return packed
 
-def build_relic_rewards_desc(rewards):
+def build_relic_rewards_desc(rewards, en_to_zh):
     if not isinstance(rewards, list) or not rewards:
         return ""
     rare, uncommon, common = [], [], []
@@ -119,18 +519,18 @@ def build_relic_rewards_desc(rewards):
     for r in rewards:
         if not isinstance(r, dict):
             continue
-        item_name = clean_wf_text((r.get("item") or {}).get("name") or "")
-        if not item_name or item_name in seen:
+        raw_name = clean_wf_text((r.get("item") or {}).get("name") or "")
+        if not raw_name or raw_name in seen:
             continue
-        seen.add(item_name)
-        ch = r.get("chance") or 0
-        pct = ch * 100.0 if (isinstance(ch, (int, float)) and 0 < ch <= 1.0) else float(ch or 0)
+        seen.add(raw_name)
+        zh_name = translate_reward_item_zh(raw_name, en_to_zh)
+        pct = to_pct(r.get("chance"))
         if 0 < pct <= 5.0:
-            rare.append(item_name)
+            rare.append(zh_name)
         elif 5.0 < pct <= 15.0:
-            uncommon.append(item_name)
+            uncommon.append(zh_name)
         else:
-            common.append(item_name)
+            common.append(zh_name)
 
     parts = []
     if rare:
@@ -141,8 +541,8 @@ def build_relic_rewards_desc(rewards):
         parts.append("銅（普通）：" + "、".join(common))
     return "\n".join(parts)
 
-def fetch_wfcd_metadata():
-    """從 WFCD 讀取賦能/Mod 稀有度、物品效果描述、掉落表與 Prime 部件數量"""
+def fetch_wfcd_metadata(en_to_zh, slug_to_zh, all_relic_slugs):
+    """從 WFCD 讀取稀有度、繁中效果描述、掉落表、圖片備援，並從 Relics.json 反向建立全站 Prime 遺物索引"""
     meta = {
         "arcane_rarity_ref": {},
         "arcane_rarity_name": {},
@@ -153,8 +553,10 @@ def fetch_wfcd_metadata():
         "desc_name": {},
         "drops_ref": {},
         "drops_name": {},
-        "part_drops": {},
-        "set_drops": {},
+        "img_ref": {},
+        "img_name": {},
+        "comp_img": {},
+        "part_relics": {},
         "relic_drops": {},
         "relic_desc": {},
     }
@@ -166,7 +568,15 @@ def fetch_wfcd_metadata():
         name_l = (obj.get("name") or "").strip().lower()
         rar = (obj.get("rarity") or "").lower()
         desc = extract_wfcd_desc(obj)
-        drops = pack_drops(obj.get("drops"), limit=12)
+        drops = pack_drops(obj.get("drops"), slug_to_zh, all_relic_slugs, limit=12)
+        img_name = (obj.get("imageName") or "").strip()
+
+        if img_name:
+            img_url = WFCD_IMG_BASE + img_name
+            if ref and ref not in meta["img_ref"]:
+                meta["img_ref"][ref] = img_url
+            if name_l and name_l not in meta["img_name"]:
+                meta["img_name"][name_l] = img_url
 
         if rar in RARITY_SET:
             if is_arcane:
@@ -192,7 +602,7 @@ def fetch_wfcd_metadata():
             if name_l and name_l not in meta["drops_name"]:
                 meta["drops_name"][name_l] = drops
 
-    print("  - 正在讀取賦能資料（稀有度 / 效果 / 掉落）...")
+    print("  - 正在讀取賦能資料（稀有度 / 中文效果 / 掉落 / 圖庫）...")
     try:
         r = requests.get(f"{base}/Arcanes.json", timeout=20)
         if r.ok:
@@ -201,7 +611,7 @@ def fetch_wfcd_metadata():
     except Exception as e:
         print(f"    [提示] 無法連線 WFCD 賦能表：{e}")
 
-    print("  - 正在讀取全站 Mod 資料（稀有度 / 效果 / 掉落）...")
+    print("  - 正在讀取全站 Mod 資料（稀有度 / 中文效果 / 掉落 / 圖庫）...")
     try:
         r = requests.get(f"{base}/Mods.json", timeout=25)
         if r.ok:
@@ -210,7 +620,7 @@ def fetch_wfcd_metadata():
     except Exception as e:
         print(f"    [提示] 無法連線 WFCD Mod 表：{e}")
 
-    print("  - 正在讀取戰甲 / 武器 / 同伴與 Prime 部件掉落表...")
+    print("  - 正在讀取戰甲 / 武器 / 同伴與 Prime 部件數量與零件圖庫...")
     equip_files = [
         "Warframes.json",
         "Primary.json",
@@ -229,48 +639,78 @@ def fetch_wfcd_metadata():
             for w in r.json():
                 record_info(w)
                 w_name = w.get("name", "")
+                if "Prime" not in w_name:
+                    continue
                 w_key = norm_key(w_name)
-                is_prime = "Prime" in w_name
-                set_drop_rows = []
-
                 for comp in w.get("components", []):
                     c_name = comp.get("name", "")
-                    c_ref = comp.get("uniqueName") or ""
                     qty = comp.get("itemCount", 1)
-                    c_drops = pack_drops(comp.get("drops"), limit=10)
-
-                    if c_ref and c_drops and c_ref not in meta["drops_ref"]:
-                        meta["drops_ref"][c_ref] = c_drops
-
-                    if is_prime and c_name:
+                    c_img = (comp.get("imageName") or "").strip()
+                    if c_name:
                         c_key = norm_key(c_name)
                         if isinstance(qty, int) and qty > 0:
                             meta["part_qty"][(w_key, c_key)] = qty
-                        if c_drops:
-                            meta["part_drops"][(w_key, c_key)] = c_drops
-                            for loc, ch_str in c_drops[:2]:
-                                set_drop_rows.append([f"[{c_name}] {loc}", ch_str])
-
-                if is_prime and set_drop_rows:
-                    meta["set_drops"][w_key] = set_drop_rows[:12]
+                        if c_img:
+                            meta["comp_img"][(w_key, c_key)] = WFCD_IMG_BASE + c_img
         except Exception as e:
             print(f"    [提示] 讀取 {fname} 失敗：{e}")
 
-    print("  - 正在讀取遺物掉落與獎勵內容表...")
+    print("  - 正在讀取全站遺物表並反向建立 Prime 部件遺物來源索引...")
     try:
-        r = requests.get(f"{base}/Relics.json", timeout=35)
+        r = requests.get(f"{base}/Relics.json", timeout=40)
         if r.ok:
             for rel in r.json():
                 r_name = (rel.get("name") or "").strip()
-                if not r_name.endswith(" Intact"):
+                m = RELIC_ENTRY_RE.match(r_name)
+                if not m:
                     continue
-                base_key = norm_key(r_name[:-len(" Intact")])
-                r_drops = pack_drops(rel.get("drops"), limit=12)
-                if r_drops:
-                    meta["relic_drops"][base_key] = r_drops
-                r_desc = build_relic_rewards_desc(rel.get("rewards"))
-                if r_desc:
-                    meta["relic_desc"][base_key] = r_desc
+                base_name = m.group(1).strip()
+                tier = m.group(2).lower()
+                base_key = norm_key(base_name)
+                cand_slug = base_key + "_relic"
+                valid_slug = cand_slug if cand_slug in all_relic_slugs else ""
+
+                if tier == "intact":
+                    img_name = (rel.get("imageName") or "").strip()
+                    if img_name:
+                        meta["img_name"][base_key] = WFCD_IMG_BASE + img_name
+                    r_drops = pack_drops(rel.get("drops"), slug_to_zh, all_relic_slugs, limit=12)
+                    if r_drops:
+                        meta["relic_drops"][base_key] = r_drops
+                    r_desc = build_relic_rewards_desc(rel.get("rewards"), en_to_zh)
+                    if r_desc:
+                        meta["relic_desc"][base_key] = r_desc
+
+                for rew in rel.get("rewards") or []:
+                    if not isinstance(rew, dict):
+                        continue
+                    rew_name = clean_wf_text((rew.get("item") or {}).get("name") or "")
+                    if not rew_name or "prime" not in rew_name.lower():
+                        continue
+                    pct = to_pct(rew.get("chance"))
+                    p_key = norm_key(rew_name)
+                    keys_to_index = [p_key]
+                    if p_key.endswith("_blueprint") and not p_key.endswith("_prime_blueprint"):
+                        keys_to_index.append(p_key[:-len("_blueprint")])
+                    if p_key.startswith("kavasa_prime_kubrow_collar_"):
+                        keys_to_index.append("kavasa_prime_" + p_key[len("kavasa_prime_kubrow_collar_"):])
+
+                    rel_id = valid_slug or base_key
+                    for k in keys_to_index:
+                        rmap = meta["part_relics"].setdefault(k, {})
+                        entry = rmap.setdefault(rel_id, {
+                            "base": base_name,
+                            "slug": valid_slug,
+                            "intact": 0.0,
+                            "rad": 0.0,
+                            "max_p": 0.0,
+                        })
+                        if tier == "intact":
+                            entry["intact"] = pct
+                        elif tier == "radiant":
+                            entry["rad"] = pct
+                        if pct > entry["max_p"]:
+                            entry["max_p"] = pct
     except Exception as e:
         print(f"    [提示] 無法連線 WFCD 遺物表：{e}")
 
@@ -284,6 +724,41 @@ def fetch_wfcd_metadata():
         print(f"    [提示] 無法連線 WFCD 雜項表：{e}")
 
     return meta
+
+def lookup_prime_part_relics(slug, en_name, meta, slug_to_zh, limit=12):
+    candidates = [norm_key(en_name), slug]
+    if slug.endswith("_blueprint") and not slug.endswith("_prime_blueprint"):
+        candidates.append(slug[:-len("_blueprint")])
+    elif not slug.endswith("_blueprint"):
+        candidates.append(slug + "_blueprint")
+
+    rmap = None
+    for c in candidates:
+        if c and c in meta["part_relics"]:
+            rmap = meta["part_relics"][c]
+            break
+    if not rmap:
+        return []
+
+    rows = []
+    for info in rmap.values():
+        zh_name = fmt_relic_name_zh(info["base"], info["slug"], slug_to_zh)
+        era_key = (info["base"].split()[0] if info["base"] else "").lower()
+        era_rank = ERA_ORDER.get(era_key, 99)
+        if info["intact"] > 0 and info["rad"] > 0 and abs(info["rad"] - info["intact"]) >= 0.05:
+            ch_str = f"{fmt_pct(info['intact'])} → {fmt_pct(info['rad'])}"
+        else:
+            ch_str = fmt_pct(info["max_p"])
+        rows.append((-info["rad"] if info["rad"] > 0 else -info["max_p"], era_rank, info["base"], zh_name, ch_str, info["slug"]))
+
+    rows.sort()
+    packed = []
+    for _, _, _, zh_name, ch_str, r_slug in rows[:limit]:
+        if r_slug:
+            packed.append([zh_name, ch_str, r_slug])
+        else:
+            packed.append([zh_name, ch_str])
+    return packed
 
 def classify_item(item):
     tags = set(item.get("tags", []))
@@ -367,7 +842,7 @@ def resolve_prime_meta(slug, cat, all_set_slugs, meta):
             set_slug = candidate
 
     qty = 1
-    matched_comp_key = ""
+    matched_comp = ""
     if prefix and suffix:
         candidates = [suffix]
         if suffix.endswith("_blueprint") and suffix != "blueprint":
@@ -378,15 +853,60 @@ def resolve_prime_meta(slug, cat, all_set_slugs, meta):
         for c in candidates:
             if (prefix, c) in meta["part_qty"]:
                 qty = meta["part_qty"][(prefix, c)]
-                matched_comp_key = c
+                matched_comp = c
                 break
-        if not matched_comp_key:
+        if not matched_comp:
             for c in candidates:
-                if (prefix, c) in meta["part_drops"]:
-                    matched_comp_key = c
+                if (prefix, c) in meta["comp_img"]:
+                    matched_comp = c
                     break
 
-    return set_slug, qty, prefix, matched_comp_key
+    return set_slug, qty, prefix, matched_comp
+
+def resolve_item_thumb(item, cat, slug, en_name, prefix, comp_key, meta, part_type_subicons, set_thumb_map, set_slug):
+    """
+    圖片解析優先順序：
+    1. Prime 散件：優先用 WFM 官方專屬零件圖 subIcon（藍圖/機體/槍機/槍管/弓身等）
+       -> 次選同類零件通用 subIcon（解決 Caliban/Venato/Vadarya 等新部件缺圖）
+       -> 次選 WFCD 零件圖 -> 次選 WFM thumb/icon -> 所屬套組圖
+    2. 其他物品：WFM zh/en thumb -> WFM icon -> WFCD 官方圖庫（補齊所有新物品缺圖）
+    """
+    sub_icon = get_wfm_field(item, "subIcon")
+    thumb = get_wfm_field(item, "thumb")
+    icon = get_wfm_field(item, "icon")
+    ref = item.get("gameRef", "")
+    en_l = (en_name or "").strip().lower()
+
+    if cat == "prime_part":
+        if sub_icon:
+            return full_asset_url(sub_icon)
+        part_type = detect_part_icon_key(slug)
+        if part_type and part_type in part_type_subicons:
+            return full_asset_url(part_type_subicons[part_type])
+        if prefix and comp_key and (prefix, comp_key) in meta["comp_img"]:
+            return meta["comp_img"][(prefix, comp_key)]
+        if thumb:
+            return full_asset_url(thumb)
+        if icon:
+            return full_asset_url(icon)
+        if set_slug and set_slug in set_thumb_map:
+            return set_thumb_map[set_slug]
+
+    if thumb:
+        return full_asset_url(thumb)
+    if icon:
+        return full_asset_url(icon)
+    if ref and ref in meta["img_ref"]:
+        return meta["img_ref"][ref]
+    if en_l and en_l in meta["img_name"]:
+        return meta["img_name"][en_l]
+    if en_l.endswith(" set") and en_l[:-4].strip() in meta["img_name"]:
+        return meta["img_name"][en_l[:-4].strip()]
+    if cat == "relic":
+        r_key = slug[:-len("_relic")] if slug.endswith("_relic") else slug
+        if r_key in meta["img_name"]:
+            return meta["img_name"][r_key]
+    return ""
 
 def resolve_trading_tax(item, cat, rarity, set_total_parts):
     api_tax = item.get("tradingTax")
@@ -417,7 +937,7 @@ def resolve_trading_tax(item, cat, rarity, set_total_parts):
 
     return 2000
 
-def resolve_desc_and_drops(item, cat, prefix, comp_key, meta):
+def resolve_desc_and_drops(item, cat, meta, slug_to_zh, set_drops_map):
     slug = item.get("slug", "")
     ref = item.get("gameRef", "")
     i18n = item.get("i18n") or {}
@@ -426,7 +946,6 @@ def resolve_desc_and_drops(item, cat, prefix, comp_key, meta):
     en_name = (en_info.get("name") or "").strip()
     en_l = en_name.lower()
 
-    # 1. 描述（優先中文，否則取 WFCD 效果／獎勵內容）
     desc = clean_wf_text(zh_info.get("description") or "")
     if not desc and cat == "relic":
         r_key = slug[:-len("_relic")] if slug.endswith("_relic") else slug
@@ -438,21 +957,17 @@ def resolve_desc_and_drops(item, cat, prefix, comp_key, meta):
     if not desc and en_l.endswith(" set"):
         desc = meta["desc_name"].get(en_l[:-4].strip(), "")
     if not desc:
-        desc = clean_wf_text(en_info.get("description") or "")
+        raw_en = clean_wf_text(en_info.get("description") or "")
+        desc = translate_desc_zh(raw_en) if raw_en else ""
 
-    # 2. 掉落來源
     drops = []
     if cat == "relic":
         r_key = slug[:-len("_relic")] if slug.endswith("_relic") else slug
         drops = meta["relic_drops"].get(r_key, [])
     elif cat == "prime_part":
-        if ref in meta["drops_ref"]:
-            drops = meta["drops_ref"][ref]
-        elif prefix and comp_key and (prefix, comp_key) in meta["part_drops"]:
-            drops = meta["part_drops"][(prefix, comp_key)]
+        drops = lookup_prime_part_relics(slug, en_name, meta, slug_to_zh, limit=12)
     elif cat in ("warframe", "weapon", "companion"):
-        base_key = slug[:-len("_set")] if slug.endswith("_set") else slug
-        drops = meta["set_drops"].get(base_key, [])
+        drops = set_drops_map.get(slug, [])
     else:
         if ref in meta["drops_ref"]:
             drops = meta["drops_ref"][ref]
@@ -569,11 +1084,13 @@ def save_data(results_map):
     with open("data.js", "w", encoding="utf-8") as f:
         f.write("window.WF_DATA = " + json.dumps(output, ensure_ascii=False, separators=(",", ":")) + ";\n")
 
-def apply_meta_fields(target, cat, rarity, en_name, relic_era, set_slug, qty_in_set, ducats, trading_tax, bulk_tradable, desc, drops):
+def apply_meta_fields(target, cat, rarity, en_name, thumb_url, relic_era, set_slug, qty_in_set, ducats, trading_tax, bulk_tradable, desc, drops):
     target["category"] = cat
     target["rarity"] = rarity
     if en_name:
         target["en_name"] = en_name
+    if thumb_url:
+        target["thumb"] = thumb_url
     if relic_era:
         target["relic_era"] = relic_era
     if set_slug:
@@ -600,21 +1117,71 @@ def main():
     resp.raise_for_status()
     all_items = resp.json().get("data", [])
 
-    meta = fetch_wfcd_metadata()
-    all_set_slugs = {
-        it.get("slug", "")
-        for it in all_items
-        if it.get("slug", "").endswith("_set") and "prime" in it.get("tags", [])
-    }
+    en_to_zh = {}
+    slug_to_zh = {}
+    all_relic_slugs = set()
+    all_set_slugs = set()
+    part_type_subicons = {}
+    set_thumb_map = {}
 
-    # 預先計算每個 Prime 套組總部件數（供精準計算整套交易稅）
+    for it in all_items:
+        s = it.get("slug", "")
+        i18n = it.get("i18n") or {}
+        zh_n = (i18n.get("zh-hant") or {}).get("name") or ""
+        en_n = (i18n.get("en") or {}).get("name") or ""
+        if s and zh_n:
+            slug_to_zh[s] = zh_n
+        if en_n and zh_n:
+            en_to_zh[norm_key(en_n)] = zh_n
+        tags = set(it.get("tags", []))
+        if "relic" in tags:
+            all_relic_slugs.add(s)
+        if s.endswith("_set") and "prime" in tags:
+            all_set_slugs.add(s)
+            t = get_wfm_field(it, "thumb") or get_wfm_field(it, "icon")
+            if t:
+                set_thumb_map[s] = full_asset_url(t)
+        elif "prime" in tags and not s.endswith("_set"):
+            sub_ic = get_wfm_field(it, "subIcon")
+            if sub_ic:
+                ptype = detect_part_icon_key(s)
+                if ptype and ptype not in part_type_subicons:
+                    part_type_subicons[ptype] = sub_ic
+
+    meta = fetch_wfcd_metadata(en_to_zh, slug_to_zh, all_relic_slugs)
+
+    # 預先彙整每個 Prime 套組的總部件數與各部件的遺物來源清單
     set_part_counts = {}
+    set_drops_map = {}
     for it in all_items:
         c = classify_item(it)
-        if c == "prime_part":
-            s_slug, qty, _, _ = resolve_prime_meta(it.get("slug", ""), c, all_set_slugs, meta)
-            if s_slug:
-                set_part_counts[s_slug] = set_part_counts.get(s_slug, 0) + qty
+        if c != "prime_part":
+            continue
+        p_slug = it.get("slug", "")
+        s_slug, qty, _, _ = resolve_prime_meta(p_slug, c, all_set_slugs, meta)
+        if not s_slug:
+            continue
+        set_part_counts[s_slug] = set_part_counts.get(s_slug, 0) + qty
+
+        i18n = it.get("i18n") or {}
+        en_n = (i18n.get("en") or {}).get("name") or ""
+        zh_n = (i18n.get("zh-hant") or {}).get("name") or p_slug
+        set_zh_base = slug_to_zh.get(s_slug, "").replace("一套", "").strip()
+        short_part = zh_n[len(set_zh_base):].strip() if (set_zh_base and zh_n.startswith(set_zh_base)) else zh_n
+        if not short_part:
+            short_part = zh_n
+
+        part_relics = lookup_prime_part_relics(p_slug, en_n, meta, slug_to_zh, limit=3)
+        bucket = set_drops_map.setdefault(s_slug, [])
+        for row in part_relics:
+            label = f"[{short_part}] {row[0]}"
+            if len(row) >= 3 and row[2]:
+                bucket.append([label, row[1], row[2]])
+            else:
+                bucket.append([label, row[1]])
+
+    for s_slug in list(set_drops_map.keys()):
+        set_drops_map[s_slug] = set_drops_map[s_slug][:16]
 
     existing_map = load_existing()
     results_map = {}
@@ -633,7 +1200,11 @@ def main():
         ducats = item.get("ducats") or 0
         trading_tax = resolve_trading_tax(item, cat, rarity, set_part_counts.get(slug, 4))
         bulk_tradable = bool(item.get("bulkTradable"))
-        en_name, desc, drops = resolve_desc_and_drops(item, cat, prefix, comp_key, meta)
+        en_name, desc, drops = resolve_desc_and_drops(item, cat, meta, slug_to_zh, set_drops_map)
+        thumb_url = resolve_item_thumb(
+            item, cat, slug, en_name, prefix, comp_key,
+            meta, part_type_subicons, set_thumb_map, set_slug
+        )
         if drops:
             drops_filled += 1
 
@@ -666,7 +1237,7 @@ def main():
         if not need_refresh:
             if cached:
                 apply_meta_fields(
-                    cached, cat, rarity, en_name, relic_era,
+                    cached, cat, rarity, en_name, thumb_url, relic_era,
                     set_slug, qty_in_set, ducats, trading_tax,
                     bulk_tradable, desc, drops
                 )
@@ -675,7 +1246,7 @@ def main():
         else:
             if cached:
                 apply_meta_fields(
-                    cached, cat, rarity, en_name, relic_era,
+                    cached, cat, rarity, en_name, thumb_url, relic_era,
                     set_slug, qty_in_set, ducats, trading_tax,
                     bulk_tradable, desc, drops
                 )
@@ -683,7 +1254,7 @@ def main():
             todo_list.append((
                 priority_vol, cat, item, rarity, relic_era,
                 set_slug, qty_in_set, ducats, trading_tax,
-                bulk_tradable, en_name, desc, drops
+                bulk_tradable, en_name, thumb_url, desc, drops
             ))
             tier_counts[tier] += 1
 
@@ -693,12 +1264,12 @@ def main():
     print(
         f"\n2. 排程統計：本次需抓取 {todo_count} 筆"
         f"（新物品 {tier_counts['new']} / 遺物精煉補抓 {tier_counts['relic_upgrade']} / 中高流動 {tier_counts['active']} / 低流動 {tier_counts['low']}）"
-        f"，保留既有 {tier_counts['skipped']} 筆（已比對掉落表 {drops_filled} 件）。"
+        f"，保留既有 {tier_counts['skipped']} 筆（已寫入繁中掉落/遺物來源 {drops_filled} 件，零件專屬圖庫 {len(part_type_subicons)} 類）。"
     )
 
     if todo_count == 0:
         save_data(results_map)
-        print("完成！已將交易稅、掉落表、效果描述與杜卡德全部同步到 data.js。")
+        print("完成！已將 Prime 專屬零件圖、缺圖修復、中文掉落表、遺物連結與交易稅同步到 data.js。")
         return
 
     est_min = round(todo_count * 0.38 / 60, 1)
@@ -708,7 +1279,7 @@ def main():
         for idx, (
             _, cat, item, rarity, relic_era,
             set_slug, qty_in_set, ducats, trading_tax,
-            bulk_tradable, en_name, desc, drops
+            bulk_tradable, en_name, thumb_url, desc, drops
         ) in enumerate(todo_list, start=1):
             slug = item.get("slug", "")
             max_rank = item.get("maxRank") or 0
@@ -718,7 +1289,6 @@ def main():
             i18n = item.get("i18n") or {}
             zh_info = i18n.get("zh-hant") or i18n.get("en") or {}
             name = zh_info.get("name", slug)
-            thumb = zh_info.get("thumb") or (i18n.get("en") or {}).get("thumb", "")
 
             try:
                 stats_48h, stats_90d = fetch_stats_with_retry(session, slug)
@@ -791,7 +1361,7 @@ def main():
                 "vol_r0": vol_r0,
                 "price_max": price_max,
                 "vol_max": vol_max,
-                "thumb": f"https://warframe.market/static/assets/{thumb}" if thumb else "",
+                "thumb": thumb_url,
                 "url": f"https://warframe.market/zh-hant/items/{slug}",
                 "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 "history": history,
@@ -799,16 +1369,16 @@ def main():
             if cat == "relic":
                 entry["has_subtype"] = has_subtype
             apply_meta_fields(
-                entry, cat, rarity, en_name, relic_era,
+                entry, cat, rarity, en_name, thumb_url, relic_era,
                 set_slug, qty_in_set, ducats, trading_tax,
                 bulk_tradable, desc, drops
             )
 
             results_map[slug] = entry
             if has_subtype:
-                print(f"[{idx}/{todo_count}] ({cat}) {name} | 完整:{price_r0}p(量:{vol_r0}) / 光輝:{price_max}p(量:{vol_max})")
+                print(f"[{idx}/{todo_count}] ({cat}) {name} | 完整:{price_r0}白金(量:{vol_r0}) / 光輝:{price_max}白金(量:{vol_max})")
             else:
-                print(f"[{idx}/{todo_count}] ({cat}) {name} | 均價: {price_max}p (量:{vol_max})")
+                print(f"[{idx}/{todo_count}] ({cat}) {name} | 均價: {price_max}白金 (量:{vol_max})")
 
             if idx % AUTOSAVE_EVERY == 0:
                 save_data(results_map)

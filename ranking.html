@@ -77,8 +77,8 @@
         <div class="control-group" id="rankModeGroup">
           <label id="rankModeLabel" for="rankMode">價格等級基準</label>
           <select id="rankMode">
-            <option value="max" selected>滿級均價 (Max Rank)</option>
-            <option value="r0">0 級均價 (Rank 0)</option>
+            <option value="r0" selected>0 級均價 (Rank 0)</option>
+            <option value="max">滿級均價 (Max Rank)</option>
           </select>
         </div>
 
@@ -90,19 +90,9 @@
         <div class="control-group">
           <label for="sanityFilter">異常價／防洗錢過濾</label>
           <select id="sanityFilter">
-            <option value="hide" selected>智慧防洗錢（隱藏異常）</option>
-            <option value="warn">顯示全部（標記異常警告）</option>
+            <option value="warn" selected>顯示全部（標記異常警告）</option>
+            <option value="hide">智慧防洗錢（隱藏異常）</option>
             <option value="only_suspect">只看被攔截的異常品</option>
-          </select>
-        </div>
-
-        <div class="control-group">
-          <label id="minVolLabel" for="minVol">最低成交量過濾</label>
-          <select id="minVol">
-            <option value="0" selected>不限制</option>
-            <option value="3">成交 ≥ 3 筆</option>
-            <option value="10">成交 ≥ 10 筆</option>
-            <option value="30">成交 ≥ 30 筆</option>
           </select>
         </div>
       </div>
@@ -115,7 +105,7 @@
               <th>物品名稱</th>
               <th>近期趨勢 (1週)</th>
               <th id="compareColHeader" class="hidden">比價</th>
-              <th id="priceColHeader">滿級 48h 均價</th>
+              <th id="priceColHeader">0 級 48h 均價</th>
               <th id="volColHeader">48h 成交量</th>
               <th>操作</th>
             </tr>

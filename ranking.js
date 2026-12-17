@@ -17,7 +17,6 @@ const rankModeLabelEl = document.getElementById("rankModeLabel");
 const rankModeEl = document.getElementById("rankMode");
 const sortByEl = document.getElementById("sortBy");
 const sanityFilterEl = document.getElementById("sanityFilter");
-const minVolEl = document.getElementById("minVol");
 const tableSearchInputEl = document.getElementById("tableSearchInput");
 const compareColHeaderEl = document.getElementById("compareColHeader");
 const tableBodyEl = document.getElementById("tableBody");
@@ -54,8 +53,8 @@ function updateRankModeDropdown(cat) {
     rankModeGroupEl.classList.remove("hidden");
     rankModeLabelEl.textContent = "價格等級基準";
     rankModeEl.innerHTML = `
-      <option value="max" selected>滿級均價 (Max Rank)</option>
-      <option value="r0">0 級均價 (Rank 0)</option>
+      <option value="r0" selected>0 級均價 (Rank 0)</option>
+      <option value="max">滿級均價 (Max Rank)</option>
     `;
   }
   refreshCustomSelect(rankModeEl);
@@ -85,9 +84,9 @@ function syncSubFiltersVisibility() {
 function updateSortOptions(cat) {
   const prev = sortByEl.value;
   const options = [
+    { val: "vol_desc", text: "成交量：由高到低" },
     { val: "price_desc", text: "價格：由高到低" },
     { val: "price_asc", text: "價格：由低到高" },
-    { val: "vol_desc", text: "成交量：由高到低" },
     { val: "name_asc", text: "名稱：A → Z（同系列集中）" },
     { val: "name_desc", text: "名稱：Z → A" },
   ];
@@ -119,7 +118,7 @@ function updateSortOptions(cat) {
   sortByEl.innerHTML = options.map(o => `<option value="${o.val}">${o.text}</option>`).join("");
   if (cat === "profit") sortByEl.value = "cp_desc";
   else if (cat === "ducats") sortByEl.value = "ducats_ratio_desc";
-  else sortByEl.value = options.some(o => o.val === prev) ? prev : "price_desc";
+  else sortByEl.value = options.some(o => o.val === prev) ? prev : "vol_desc";
 
   refreshCustomSelect(sortByEl);
 }
@@ -149,17 +148,20 @@ function renderPrimeBreakdownRow(item, cmp, range, colCount) {
     const isCurrent = p.slug === item.slug;
     return `
       <div class="part-mini-card ${isCurrent ? "current-part" : ""}">
-        <div>
-          <div style="font-size:0.86rem; font-weight:600;">
-            ${p.name}${qty > 1 ? `<span class="qty-tag">×${qty}</span>` : ""}
-          </div>
-          <div style="font-size:0.76rem; color:var(--muted);">
-            單價 ${pm.avg}p${qty > 1 ? `（小計 ${subtotal}p）` : ""} ｜ ${rangeText} 量 ${pm.vol}
+        <div class="part-mini-left">
+          <img class="part-mini-thumb" src="${getItemThumb(p)}" alt="" onerror="handleImgFallback(this)" />
+          <div>
+            <div style="font-size:0.86rem; font-weight:600;">
+              ${p.name}${qty > 1 ? `<span class="qty-tag">×${qty}</span>` : ""}
+            </div>
+            <div style="font-size:0.76rem; color:var(--muted);">
+              單價 ${platHtml(pm.avg)}${qty > 1 ? `（小計 ${platHtml(subtotal)}）` : ""} ｜ ${rangeText} 量 ${pm.vol}
+            </div>
           </div>
         </div>
-        <div style="display:flex; gap:5px;">
+        <div style="display:flex; gap:6px;">
           <a class="mini-btn" href="${buildItemPageUrl(p.slug, "max")}">圖表</a>
-          <a class="mini-btn" href="${p.url}" target="_blank" rel="noopener">WFM ↗</a>
+          <a class="mini-btn" href="${p.url}" target="_blank" rel="noopener">購買 ↗</a>
         </div>
       </div>
     `;
@@ -172,14 +174,14 @@ function renderPrimeBreakdownRow(item, cmp, range, colCount) {
           <div>
             <strong>${s.name}</strong>
             <span style="color:var(--muted); margin-left:8px;">
-              ${rangeText} 整套 <span style="color:var(--gold); font-weight:700;">${cmp.setPrice}p</span>
+              ${rangeText} 整套 <span style="color:var(--gold); font-weight:700;">${platHtml(cmp.setPrice)}</span>
               （量 ${cmp.setVol}） vs 散件共 ${cmp.totalUnits} 件加總
-              <span style="color:var(--green); font-weight:700;">${cmp.partsTotal}p</span>
+              <span style="color:var(--green); font-weight:700;">${platHtml(cmp.partsTotal)}</span>
             </span>
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
             <a class="mini-btn" href="${buildItemPageUrl(s.slug, "max")}">看整套圖表</a>
-            <a class="mini-btn" href="${s.url}" target="_blank" rel="noopener">整套 WFM ↗</a>
+            <a class="mini-btn" href="${s.url}" target="_blank" rel="noopener">整套購買 ↗</a>
           </div>
         </div>
         <div class="parts-breakdown">${partsHtml}</div>
@@ -198,7 +200,7 @@ function renderRelicBreakdownRow(item, range, colCount) {
         <div>
           <div style="font-size:0.88rem; font-weight:600;">${tier.label}</div>
           <div style="font-size:0.78rem; color:var(--muted);">
-            ${rangeText} 均價 <strong style="color:var(--gold);">${m.avg > 0 ? m.avg + "p" : "無成交"}</strong> ｜ 量 ${m.vol} 筆
+            ${rangeText} 均價 <strong style="color:var(--gold);">${m.avg > 0 ? platHtml(m.avg) : "無成交"}</strong> ｜ 量 ${m.vol} 筆
           </div>
         </div>
         <a class="mini-btn" href="${buildItemPageUrl(item.slug, tier.key)}">看圖表</a>
@@ -211,7 +213,7 @@ function renderRelicBreakdownRow(item, range, colCount) {
       <td colspan="${colCount}">
         <div class="breakdown-header">
           <div><strong>${item.name} — 四階精煉行情對照（${rangeText}）</strong></div>
-          <a class="mini-btn" href="${item.url}" target="_blank" rel="noopener">前往 WFM ↗</a>
+          <a class="mini-btn" href="${item.url}" target="_blank" rel="noopener">前往購買 ↗</a>
         </div>
         <div class="parts-breakdown">${cardsHtml}</div>
       </td>
@@ -226,7 +228,6 @@ function renderTable() {
   const mode = rankModeEl.value;
   const sortBy = sortByEl.value;
   const sanityMode = sanityFilterEl.value;
-  const minVol = Number(minVolEl.value);
   const profitType = currentCategory === "profit" ? profitTypeFilterEl.value : "all";
   const effCat = getEffectiveSubCat();
   const rarity = (effCat === "arcane" || effCat === "mod") ? rarityFilterEl.value : "all";
@@ -274,15 +275,14 @@ function renderTable() {
     if (rarity !== "all" && item.rarity !== rarity) continue;
     if (era !== "all" && item.relic_era !== era) continue;
 
-    // 賺錢 CP 榜選「全部」時，遺物自動以完整(Intact)為基準更符合真實行情
     const itemMode = (isProfitCat && profitType === "all" && item.has_subtype) ? "r0" : mode;
     const m = getMetric(item, range, itemMode);
-    if (m.vol < minVol) continue;
 
     if (keyword) {
       const matchName = (item.name || "").toLowerCase().includes(keyword);
       const matchSlug = (item.slug || "").toLowerCase().includes(keyword);
-      if (!matchName && !matchSlug) continue;
+      const matchEn = (item.en_name || "").toLowerCase().includes(keyword);
+      if (!matchName && !matchSlug && !matchEn) continue;
     }
 
     const sanity = evaluatePriceSanity(item, itemMode, range);
@@ -304,9 +304,9 @@ function renderTable() {
     if (sortBy === "turnover_desc") {
       return calcProfitMetrics(b.item, range, b.itemMode).turnover - calcProfitMetrics(a.item, range, a.itemMode).turnover;
     }
+    if (sortBy === "vol_desc") return (vB - vA) || (pB - pA);
     if (sortBy === "price_desc") return pB - pA;
     if (sortBy === "price_asc") return pA - pB;
-    if (sortBy === "vol_desc") return vB - vA;
     if (sortBy === "ducats_ratio_desc") return getDucatsRatio(b.item, range) - getDucatsRatio(a.item, range);
     if (sortBy === "ducats_desc") return (b.item.ducats || 0) - (a.item.ducats || 0);
     if (sortBy === "name_asc") return (a.item.slug || "").localeCompare(b.item.slug || "");
@@ -381,10 +381,14 @@ function renderTable() {
     let altLabel = "無等級區分";
     if (item.has_subtype) {
       const other = getMetric(item, range, itemMode === "max" ? "r0" : "max");
-      altLabel = itemMode === "max" ? `完整均價：${other.avg} p` : `光輝均價：${other.avg} p`;
+      altLabel = itemMode === "max"
+        ? `完整均價：${platHtml(other.avg)}`
+        : `光輝均價：${platHtml(other.avg)}`;
     } else if (item.has_rank) {
       const other = getMetric(item, range, itemMode === "max" ? "r0" : "max");
-      altLabel = itemMode === "max" ? `R0 均價：${other.avg} p` : `滿級 (R${item.max_rank})：${other.avg} p`;
+      altLabel = itemMode === "max"
+        ? `R0 均價：${platHtml(other.avg)}`
+        : `滿級 (R${item.max_rank})：${platHtml(other.avg)}`;
     }
 
     const trends = getItemTrends(item, itemMode);
@@ -411,7 +415,7 @@ function renderTable() {
                 明細 ${isOpen ? "▴" : "▾"}
               </button>
             </div>
-            <div class="cmp-sub">整套 ${cmp.setPrice}p ｜ 散件和 ${cmp.partsTotal}p</div>
+            <div class="cmp-sub">整套 ${platHtml(cmp.setPrice)} ｜ 散件和 ${platHtml(cmp.partsTotal)}</div>
           </td>
         `;
         if (isOpen) breakdownTr = renderPrimeBreakdownRow(item, cmp, range, colCount);
@@ -425,14 +429,14 @@ function renderTable() {
       } else {
         let badgeHtml = `<span class="verdict-warn">單邊無成交</span>`;
         if (sp.complete) {
-          if (sp.diff > 0) badgeHtml = `<span class="verdict-parts">升滿 +${sp.diff}p</span>`;
-          else if (sp.diff < 0) badgeHtml = `<span class="verdict-set">滿等反低 ${Math.abs(sp.diff)}p</span>`;
+          if (sp.diff > 0) badgeHtml = `<span class="verdict-parts">升滿 +${platHtml(sp.diff)}</span>`;
+          else if (sp.diff < 0) badgeHtml = `<span class="verdict-set">滿等反低 ${platHtml(Math.abs(sp.diff))}</span>`;
           else badgeHtml = `<span class="verdict-warn">0等與滿等同價</span>`;
         }
         compareTd = `
           <td class="cmp-cell">
             <div class="cmp-top">${badgeHtml}</div>
-            <div class="cmp-sub">0等 ${sp.r0Price}p ｜ 滿等(R${item.max_rank}) ${sp.maxPrice}p</div>
+            <div class="cmp-sub">0等 ${platHtml(sp.r0Price)} ｜ 滿等(R${item.max_rank}) ${platHtml(sp.maxPrice)}</div>
           </td>
         `;
       }
@@ -444,8 +448,8 @@ function renderTable() {
       } else {
         let badgeHtml = `<span class="verdict-warn">單邊無成交</span>`;
         if (sp.complete) {
-          if (sp.diff > 0) badgeHtml = `<span class="verdict-parts">精煉 +${sp.diff}p</span>`;
-          else if (sp.diff < 0) badgeHtml = `<span class="verdict-set">完整反高 ${Math.abs(sp.diff)}p</span>`;
+          if (sp.diff > 0) badgeHtml = `<span class="verdict-parts">精煉 +${platHtml(sp.diff)}</span>`;
+          else if (sp.diff < 0) badgeHtml = `<span class="verdict-set">完整反高 ${platHtml(Math.abs(sp.diff))}</span>`;
           else badgeHtml = `<span class="verdict-warn">完整與光輝同價</span>`;
         }
         compareTd = `
@@ -456,7 +460,7 @@ function renderTable() {
                 明細 ${isOpen ? "▴" : "▾"}
               </button>
             </div>
-            <div class="cmp-sub">完整 ${sp.intactPrice}p ｜ 光輝 ${sp.radPrice}p</div>
+            <div class="cmp-sub">完整 ${platHtml(sp.intactPrice)} ｜ 光輝 ${platHtml(sp.radPrice)}</div>
           </td>
         `;
         if (isOpen) breakdownTr = renderRelicBreakdownRow(item, range, colCount);
@@ -465,8 +469,8 @@ function renderTable() {
       const ratio = getDucatsRatio(item, range);
       compareTd = `
         <td class="cmp-cell">
-          <div class="cmp-top"><span class="${ratio >= 10 ? "verdict-parts" : "verdict-set"}">${ratio > 0 ? ratio + " 杜/p" : "無成交"}</span></div>
-          <div class="cmp-sub">總杜卡德價值：${item.ducats} 🪙</div>
+          <div class="cmp-top"><span class="${ratio >= 10 ? "verdict-parts" : "verdict-set"}">${ratio > 0 ? ducatRatioHtml(ratio) : "無成交"}</span></div>
+          <div class="cmp-sub">總杜卡德價值：${ducatHtml(item.ducats)}</div>
         </td>
       `;
     } else if (isProfitCat) {
@@ -500,7 +504,7 @@ function renderTable() {
         <td class="rank-num ${rankClass}">#${rank}</td>
         <td>
           <div class="item-cell">
-            <img class="item-thumb" src="${item.thumb}" alt="" onerror="this.style.visibility='hidden'" />
+            <img class="item-thumb" src="${getItemThumb(item)}" alt="" onerror="handleImgFallback(this)" />
             <div>
               <div class="item-name">${item.name}${extraBadge}${warnBadge}</div>
               <div class="item-sub">${subText}</div>
@@ -511,7 +515,7 @@ function renderTable() {
         ${trendTd}
         ${compareTd}
         <td>
-          <div class="price-main">${mainPrice} 白金</div>
+          <div class="price-main">${platHtml(mainPrice)}</div>
           <div class="price-alt">${altLabel}</div>
         </td>
         <td>
@@ -520,7 +524,7 @@ function renderTable() {
         <td onclick="event.stopPropagation()">
           <div class="action-cell">
             <button class="star-btn ${saved ? "saved" : ""}" title="${saved ? "移出收藏" : "加入收藏"}" onclick="toggleWatchlist('${item.slug}', event)">${saved ? "★" : "☆"}</button>
-            <a class="wfm-btn" href="${item.url}" target="_blank" rel="noopener">WFM ↗</a>
+            <a class="wfm-btn" href="${item.url}" target="_blank" rel="noopener">購買 ↗</a>
           </div>
         </td>
       </tr>
@@ -574,7 +578,6 @@ function initRanking() {
   rankModeEl.addEventListener("change", resetAndRender);
   sortByEl.addEventListener("change", resetAndRender);
   sanityFilterEl.addEventListener("change", resetAndRender);
-  minVolEl.addEventListener("change", resetAndRender);
   tableSearchInputEl.addEventListener("input", resetAndRender);
 
   window.onWatchlistChanged = () => {

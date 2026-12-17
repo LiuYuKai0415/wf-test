@@ -54,6 +54,39 @@ const RELIC_TIER_INFO = [
   { key: "max", label: "光輝 (Radiant)" }
 ];
 
+/* ==================== 白金 / 杜卡德 SVG Logo 與缺圖備援 ==================== */
+const PLAT_ICON_SVG = `<svg class="wf-icon wf-icon-plat" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,1.5 21.2,6.8 21.2,17.2 12,22.5 2.8,17.2 2.8,6.8" fill="rgba(165,243,252,0.16)" stroke="#7dd3fc" stroke-width="1.7"/><polygon points="12,5 17.8,8.5 17.8,15.5 12,19 6.2,15.5 6.2,8.5" fill="rgba(186,230,253,0.28)" stroke="#e0f2fe" stroke-width="1.2"/><circle cx="12" cy="12" r="2.6" fill="#e0f2fe"/></svg>`;
+
+const DUCAT_ICON_SVG = `<svg class="wf-icon wf-icon-ducat" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.6" fill="rgba(245,158,11,0.18)" stroke="#fbbf24" stroke-width="1.7"/><polygon points="12,4.6 15.2,9.2 19.2,12 15.2,14.8 12,19.4 8.8,14.8 4.8,12 8.8,9.2" fill="#f59e0b" stroke="#fef08a" stroke-width="1.1"/><circle cx="12" cy="12" r="2.1" fill="#fef9c3"/></svg>`;
+
+const FALLBACK_THUMB_URI = "data:image/svg+xml;utf8," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#10171e"/><polygon points="32,10 52,32 32,54 12,32" fill="none" stroke="#36a39e" stroke-width="2.5" stroke-opacity="0.65"/><polygon points="32,19 43,32 32,45 21,32" fill="#36a39e" fill-opacity="0.22"/><circle cx="32" cy="32" r="4" fill="#e5c158" fill-opacity="0.85"/></svg>`
+);
+
+function getItemThumb(item) {
+  return (item && item.thumb) ? item.thumb : FALLBACK_THUMB_URI;
+}
+
+function handleImgFallback(img) {
+  if (!img) return;
+  img.onerror = null;
+  img.src = FALLBACK_THUMB_URI;
+  img.style.visibility = "visible";
+  img.classList.add("is-fallback");
+}
+
+function platHtml(val) {
+  return `<span class="wf-currency wf-plat"><span>${val} 白金</span>${PLAT_ICON_SVG}</span>`;
+}
+
+function ducatHtml(val, withUnit = false) {
+  return `<span class="wf-currency wf-ducat"><span>${val}${withUnit ? " 杜卡德" : ""}</span>${DUCAT_ICON_SVG}</span>`;
+}
+
+function ducatRatioHtml(ratio) {
+  return `<span class="wf-currency wf-ducat-ratio"><span>${ratio}</span>${DUCAT_ICON_SVG}<span class="wf-slash">/</span><span>白金</span>${PLAT_ICON_SVG}</span>`;
+}
+
 const NAV_META_CACHE_KEY = "wf_nav_meta_v1";
 let dataRefDate = new Date();
 let compareCache = { "48h": new Map(), "90d": new Map() };
@@ -127,7 +160,7 @@ function detectEarlyNavKey() {
   }
   if (path.endsWith("item.html")) {
     const from = params.get("from") || "";
-    return CATEGORY_NAMES[from] ? from : "home";
+    return CATEGORY_NAMES[from] ? from : "item";
   }
   return "home";
 }
@@ -138,8 +171,10 @@ function renderNavbar(activeNavKey) {
 
   const meta = getNavMetaSnapshot();
   const statusHtml = buildNavStatusHtml(meta);
+  const path = (window.location.pathname || "").toLowerCase();
+  const isHomePage = activeNavKey === "home" && !path.endsWith("item.html") && !path.endsWith("ranking.html");
 
-  // 若導覽列已由 renderNavbarEarly 畫好，直接就地更新狀態與高亮，避免任何閃爍
+  // 若導覽列已由 renderNavbarEarly 畫好，直接就地更新高亮與狀態避免閃爍
   if (navEl.dataset.rendered === "1") {
     navEl.querySelectorAll(".nav-link").forEach(a => {
       a.classList.toggle("active", a.dataset.nav === activeNavKey);
@@ -155,10 +190,28 @@ function renderNavbar(activeNavKey) {
     return `<a class="${cls}" data-nav="${cat}" href="ranking.html?cat=${cat}">${label}</a>`;
   }).join("");
 
+  const centerSearchHtml = isHomePage ? "" : `
+    <div class="nav-search-center">
+      <div class="search-box-wrap wfm-search-shell nav-search-shell">
+        <input
+          type="text"
+          id="navSearchInput"
+          class="nav-search-input"
+          placeholder="搜尋全站物品（中文或英文，例如：充沛賦能、迅發電漿炮、古紀...）"
+          autocomplete="off"
+        />
+        <button class="clear-search-btn hidden" id="clearNavSearch" title="清除">×</button>
+        <button class="wfm-search-go-btn" id="navSearchBtn" type="button" title="搜尋">🔍</button>
+        <div class="search-dropdown hidden" id="navSearchDropdown"></div>
+      </div>
+    </div>
+  `;
+
   navEl.innerHTML = `
     <div class="nav-inner">
-      <div class="nav-top-row">
+      <div class="nav-top-row ${isHomePage ? "nav-top-home" : ""}">
         <a class="brand" href="index.html">WARFRAME<span>.MARKET</span></a>
+        ${centerSearchHtml}
         <div class="nav-right" id="updatedAt">${statusHtml}</div>
       </div>
       <div class="nav-links-row">
@@ -166,7 +219,7 @@ function renderNavbar(activeNavKey) {
           <a class="nav-link ${activeNavKey === "home" ? "active" : ""}" data-nav="home" href="index.html">搜尋</a>
           <span class="nav-divider"></span>
           <a class="nav-link ${activeNavKey === "watchlist" ? "active" : ""}" data-nav="watchlist" href="ranking.html?cat=watchlist">★ 收藏</a>
-          <a class="nav-link ${activeNavKey === "ducats" ? "active" : ""}" data-nav="ducats" href="ranking.html?cat=ducats">🪙 杜卡德掃貨</a>
+          <a class="nav-link ${activeNavKey === "ducats" ? "active" : ""}" data-nav="ducats" href="ranking.html?cat=ducats">${DUCAT_ICON_SVG}<span>杜卡德掃貨</span></a>
           <a class="nav-link ${activeNavKey === "profit" ? "active" : ""}" data-nav="profit" href="ranking.html?cat=profit">💰 賺錢 CP 榜</a>
           <span class="nav-divider"></span>
           ${catLinksHtml}
@@ -175,6 +228,10 @@ function renderNavbar(activeNavKey) {
     </div>
   `;
   navEl.dataset.rendered = "1";
+
+  if (!isHomePage) {
+    bindGlobalSearch("navSearchInput", "clearNavSearch", "navSearchDropdown", "navSearchBtn");
+  }
 }
 
 function renderNavbarEarly(forcedKey) {
@@ -514,10 +571,10 @@ function computeWindowTrend(winDays, series90d, s90Avg) {
   let baseAvg = 0, baseNote = "";
   if (prevWin.vol > 0) {
     baseAvg = prevWin.avg;
-    baseNote = `對比前 ${winDays} 天均 ${prevWin.avg}p`;
+    baseNote = `對比前 ${winDays} 天均 ${prevWin.avg} 白金`;
   } else if (s90Avg > 0) {
     baseAvg = s90Avg;
-    baseNote = `對比 90 天均 ${s90Avg}p`;
+    baseNote = `對比 90 天均 ${s90Avg} 白金`;
   }
 
   let state = "flat";
@@ -547,17 +604,17 @@ function getItemTrends(item, mode) {
 
 function renderSimpleTrendPill(prefix, t) {
   if (t.state === "none") {
-    return `<span class="trend-pill none" title="${t.baseNote}"><span class="tp-win">${prefix}</span> 無資料</span>`;
+    return `<span class="trend-pill none" title="${t.baseNote}"><span class="tp-win">${prefix}</span><span class="tp-sep"></span><span class="tp-dir">無資料</span></span>`;
   }
   const sign = t.pct > 0 ? "+" : "";
-  const tip = `${prefix}均價 ${t.curWin.avg}p（${sign}${t.pct.toFixed(1)}%），${t.baseNote}`;
+  const tip = `${prefix}均價 ${t.curWin.avg} 白金（${sign}${t.pct.toFixed(1)}%），${t.baseNote}`;
   if (t.state === "up") {
-    return `<span class="trend-pill up" title="${tip}"><span class="tp-win">${prefix}</span> ▲上漲</span>`;
+    return `<span class="trend-pill up" title="${tip}"><span class="tp-win">${prefix}</span><span class="tp-sep"></span><span class="tp-dir">▲上漲</span></span>`;
   }
   if (t.state === "down") {
-    return `<span class="trend-pill down" title="${tip}"><span class="tp-win">${prefix}</span> ▼下降</span>`;
+    return `<span class="trend-pill down" title="${tip}"><span class="tp-win">${prefix}</span><span class="tp-sep"></span><span class="tp-dir">▼下降</span></span>`;
   }
-  return `<span class="trend-pill flat" title="${tip}"><span class="tp-win">${prefix}</span> ―持平</span>`;
+  return `<span class="trend-pill flat" title="${tip}"><span class="tp-win">${prefix}</span><span class="tp-sep"></span><span class="tp-dir">―持平</span></span>`;
 }
 
 function buildTrendTelemetryBox(label, winDays, series90d, s90Avg) {
@@ -585,14 +642,16 @@ function buildTrendTelemetryBox(label, winDays, series90d, s90Avg) {
     valHtml = `<div class="tele-val">≈ 持平 ${sign}${t.pct.toFixed(1)}%</div>`;
   }
 
-  const rangeStr = t.curWin.min === t.curWin.max ? `${t.curWin.min}p` : `${t.curWin.min}~${t.curWin.max}p`;
-  const tip = `近 ${winDays} 天均價 ${t.curWin.avg}p（${t.curWin.vol} 筆，高低 ${rangeStr}）${t.baseNote ? "，" + t.baseNote : ""}`;
+  const rangeStr = t.curWin.min === t.curWin.max
+    ? `${t.curWin.min}`
+    : `${t.curWin.min}~${t.curWin.max}`;
+  const tip = `近 ${winDays} 天均價 ${t.curWin.avg} 白金（${t.curWin.vol} 筆，區間 ${rangeStr} 白金）${t.baseNote ? "，" + t.baseNote : ""}`;
 
   return `
     <div class="tele-box ${boxCls}" title="${tip}">
       <div class="tele-label">${label}</div>
       ${valHtml}
-      <div class="tele-sub">均 ${t.curWin.avg}p · ${rangeStr}</div>
+      <div class="tele-sub">均 ${platHtml(t.curWin.avg)} · ${rangeStr}</div>
     </div>
   `;
 }
@@ -652,11 +711,11 @@ function evaluatePriceSanity(item, mode, range) {
   if (range === "48h" && s48.vol <= 6 && s90.avg > 0 && s90.days >= 3) {
     const ratio = s48.avg / s90.avg;
     if (ratio >= 2.2 && (s48.avg - s90.avg) >= 60) {
-      return { suspect: true, reason: `48h 均價為 90 天均價 (${s90.avg}p) 的 ${ratio.toFixed(1)} 倍，疑似異常拉抬` };
+      return { suspect: true, reason: `48h 均價為 90 天均價 (${s90.avg} 白金) 的 ${ratio.toFixed(1)} 倍，疑似異常拉抬` };
     }
   }
   if (pCur >= 400 && (s90.vol < 20 || s90.days < 10)) {
-    return { suspect: true, reason: `高價 (${pCur}p) 但 90 天僅成交 ${s90.vol} 筆（${s90.days} 天），疑似洗錢/無流動` };
+    return { suspect: true, reason: `高價 (${pCur} 白金) 但 90 天僅成交 ${s90.vol} 筆（${s90.days} 天），疑似洗錢/無流動` };
   }
   if (pCur >= 150 && (s90.vol < 10 || s90.days < 5)) {
     return { suspect: true, reason: `90 天僅成交 ${s90.vol} 筆（${s90.days} 天），價格缺乏市場支撐` };
@@ -770,8 +829,8 @@ function getRelicSpread(item, range) {
 function buildPrimeVerdictBadge(cmp) {
   if (!cmp) return "";
   if (!cmp.hasCompletePrice) return `<span class="verdict-warn">缺價 (${cmp.missingPriceCount} 件無成交)</span>`;
-  if (cmp.diff > 0) return `<span class="verdict-parts">分開收省 ${cmp.diff}p</span>`;
-  if (cmp.diff < 0) return `<span class="verdict-set">買整套省 ${Math.abs(cmp.diff)}p</span>`;
+  if (cmp.diff > 0) return `<span class="verdict-parts">分開收省 ${platHtml(cmp.diff)}</span>`;
+  if (cmp.diff < 0) return `<span class="verdict-set">買整套省 ${platHtml(Math.abs(cmp.diff))}</span>`;
   return `<span class="verdict-warn">散件與整套同價</span>`;
 }
 
@@ -795,7 +854,6 @@ function calcProfitMetrics(item, range, mode) {
   const daysDiv = range === "90d" ? 90 : 2;
   const dailyVol = Math.round((vol / daysDiv) * 10) / 10;
   const turnover = Math.round(avg * vol);
-  // 綜合指數：賣出均價 × √日均銷量（平衡高單價與脫手速度）
   const score = Math.round(avg * Math.sqrt(dailyVol));
 
   let tier = "low", label = "○ 偏冷門", reason = "價格與銷量皆偏低，不建議專程刷", badgeClass = "verdict-low";
@@ -829,83 +887,134 @@ function calcProfitMetrics(item, range, mode) {
   return { score, turnover, dailyVol, tier, label, reason, badgeClass };
 }
 
-/* ==================== 全站搜尋下拉選單 ==================== */
-function bindGlobalSearch(inputId, clearId, dropdownId) {
+/* ==================== 全站顯眼搜尋下拉選單（仿 WFM，空白聚焦列熱門品項） ==================== */
+function bindGlobalSearch(inputId, clearId, dropdownId, btnId) {
   const inputEl = document.getElementById(inputId);
   const clearEl = document.getElementById(clearId);
   const dropdownEl = document.getElementById(dropdownId);
-  if (!inputEl || !clearEl || !dropdownEl) return;
+  const btnEl = btnId ? document.getElementById(btnId) : null;
+  if (!inputEl || !clearEl || !dropdownEl || inputEl.dataset.boundSearch === "1") return;
+  inputEl.dataset.boundSearch = "1";
 
   let lastMatches = [];
 
-  const updateDropdown = () => {
+  const renderMatches = (list, headingText) => {
+    const headHtml = headingText
+      ? `<div class="dropdown-section-head">${headingText}</div>`
+      : "";
+    dropdownEl.innerHTML = headHtml + list.map(it => {
+      const dispMode = (it.has_rank || it.has_subtype) ? "r0" : "max";
+      const m48 = getMetric(it, "48h", dispMode);
+      const extraTag = (it.category === "arcane" || it.category === "mod")
+        ? rarityBadgeHtml(it.rarity)
+        : (it.category === "relic" ? eraBadgeHtml(it.relic_era) : "");
+      return `
+        <a class="dropdown-item" href="item.html?slug=${encodeURIComponent(it.slug)}">
+          <div class="dropdown-left">
+            <img class="dropdown-thumb" src="${getItemThumb(it)}" alt="" onerror="handleImgFallback(this)" />
+            <div style="min-width:0;">
+              <div class="dropdown-title">
+                ${it.name}
+                <span class="cat-tag">${CATEGORY_NAMES[it.category] || it.category}</span>
+                ${extraTag}
+              </div>
+              <div class="dropdown-en">${it.en_name || slugToEnglish(it.slug)}</div>
+            </div>
+          </div>
+          <div class="dropdown-right">
+            <div class="dropdown-price">${platHtml(m48.avg)}</div>
+            <div class="dropdown-vol">48h 成交 ${m48.vol} 筆</div>
+          </div>
+        </a>
+      `;
+    }).join("");
+  };
+
+  const updateDropdown = (showHotWhenEmpty) => {
     const kw = inputEl.value.trim().toLowerCase();
     clearEl.classList.toggle("hidden", kw.length === 0);
 
-    if (!kw || !window.WF_DATA) {
+    if (!window.WF_DATA || !Array.isArray(window.WF_DATA.items)) {
       dropdownEl.classList.add("hidden");
       lastMatches = [];
       return;
     }
 
-    lastMatches = window.WF_DATA.items.filter(it =>
-      (it.name || "").toLowerCase().includes(kw) ||
-      (it.slug || "").toLowerCase().includes(kw) ||
-      (it.en_name || "").toLowerCase().includes(kw)
-    ).slice(0, 12);
+    if (!kw) {
+      if (!showHotWhenEmpty) {
+        dropdownEl.classList.add("hidden");
+        lastMatches = [];
+        return;
+      }
+      lastMatches = [...window.WF_DATA.items]
+        .sort((a, b) => {
+          const ma = getMetric(a, "48h", (a.has_rank || a.has_subtype) ? "r0" : "max");
+          const mb = getMetric(b, "48h", (b.has_rank || b.has_subtype) ? "r0" : "max");
+          return mb.vol - ma.vol;
+        })
+        .slice(0, 10);
+      renderMatches(lastMatches, "🔥 近期熱門交易速選（直接輸入中英文篩選）");
+      dropdownEl.classList.remove("hidden");
+      return;
+    }
+
+    lastMatches = window.WF_DATA.items
+      .filter(it =>
+        (it.name || "").toLowerCase().includes(kw) ||
+        (it.slug || "").toLowerCase().includes(kw) ||
+        (it.en_name || "").toLowerCase().includes(kw)
+      )
+      .sort((a, b) => {
+        const aExact = (a.name || "").toLowerCase().startsWith(kw) ? 1 : 0;
+        const bExact = (b.name || "").toLowerCase().startsWith(kw) ? 1 : 0;
+        if (aExact !== bExact) return bExact - aExact;
+        const ma = getMetric(a, "48h", (a.has_rank || a.has_subtype) ? "r0" : "max");
+        const mb = getMetric(b, "48h", (b.has_rank || b.has_subtype) ? "r0" : "max");
+        return mb.vol - ma.vol;
+      })
+      .slice(0, 14);
 
     if (lastMatches.length === 0) {
       dropdownEl.innerHTML = `<div style="padding:14px 16px; color:var(--muted); font-size:0.9rem;">找不到符合「${escapeHtml(inputEl.value)}」的物品</div>`;
     } else {
-      dropdownEl.innerHTML = lastMatches.map(it => {
-        const dispMode = it.has_subtype ? "r0" : "max";
-        const m48 = getMetric(it, "48h", dispMode);
-        const extraTag = (it.category === "arcane" || it.category === "mod")
-          ? rarityBadgeHtml(it.rarity)
-          : (it.category === "relic" ? eraBadgeHtml(it.relic_era) : "");
-        return `
-          <a class="dropdown-item" href="item.html?slug=${encodeURIComponent(it.slug)}">
-            <div class="dropdown-left">
-              <img class="dropdown-thumb" src="${it.thumb}" alt="" onerror="this.style.visibility='hidden'" />
-              <div>
-                <div style="font-weight:600; font-size:0.94rem;">
-                  ${it.name}
-                  <span class="cat-tag">${CATEGORY_NAMES[it.category] || it.category}</span>
-                  ${extraTag}
-                </div>
-                <div style="font-size:0.76rem; color:var(--muted);">${it.en_name || slugToEnglish(it.slug)}</div>
-              </div>
-            </div>
-            <div style="text-align:right;">
-              <div style="color:var(--gold); font-weight:700;">${m48.avg} p</div>
-              <div style="font-size:0.74rem; color:var(--muted);">48h 量: ${m48.vol}</div>
-            </div>
-          </a>
-        `;
-      }).join("");
+      renderMatches(lastMatches, "");
     }
 
     dropdownEl.classList.remove("hidden");
   };
 
-  inputEl.addEventListener("input", updateDropdown);
-  inputEl.addEventListener("focus", updateDropdown);
+  inputEl.addEventListener("input", () => updateDropdown(true));
+  inputEl.addEventListener("focus", () => updateDropdown(true));
   inputEl.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && lastMatches.length > 0) {
       navigateTo(`item.html?slug=${encodeURIComponent(lastMatches[0].slug)}`);
+    } else if (e.key === "Escape") {
+      dropdownEl.classList.add("hidden");
+      inputEl.blur();
     }
   });
+
+  if (btnEl) {
+    btnEl.addEventListener("click", () => {
+      if (inputEl.value.trim() && lastMatches.length > 0) {
+        navigateTo(`item.html?slug=${encodeURIComponent(lastMatches[0].slug)}`);
+      } else {
+        inputEl.focus();
+        updateDropdown(true);
+      }
+    });
+  }
 
   clearEl.addEventListener("click", () => {
     inputEl.value = "";
     clearEl.classList.add("hidden");
-    dropdownEl.classList.add("hidden");
-    lastMatches = [];
     inputEl.focus();
+    updateDropdown(true);
   });
 
   document.addEventListener("click", (e) => {
-    if (!e.target.closest(".search-box-wrap")) {
+    const shell = inputEl.closest(".search-box-wrap");
+    if (shell && !shell.contains(e.target)) {
       dropdownEl.classList.add("hidden");
     }
   });

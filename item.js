@@ -2,7 +2,7 @@ let activeItem = null;
 let fromCategory = "";
 let activeDetailTab = "chart";
 let chartRange = "90d";
-let chartRank = "max";
+let chartRank = "r0";
 let priceChart = null;
 let volChart = null;
 
@@ -101,13 +101,13 @@ function renderDetailPrimeStrip(item) {
   const setNodeHtml = `
     <a class="prime-part-node set-node ${isSetCurrent ? "active" : ""}"
        href="item.html?slug=${encodeURIComponent(s.slug)}${fromSuffix}"
-       title="${escapeHtml(s.name)}（48h 均價 ${cmp.setPrice}p）">
+       title="${escapeHtml(s.name)}（48h 均價 ${cmp.setPrice} 白金）">
       <div class="prime-node-circle">
-        <img src="${s.thumb}" alt="" onerror="this.style.visibility='hidden'" />
+        <img src="${getItemThumb(s)}" alt="" onerror="handleImgFallback(this)" />
         <span class="prime-node-qty set-qty">整套</span>
       </div>
       <div class="prime-node-name">整套</div>
-      <div class="prime-node-price">${cmp.setPrice > 0 ? cmp.setPrice + "p" : "-"}</div>
+      <div class="prime-node-price">${cmp.setPrice > 0 ? platHtml(cmp.setPrice) : "-"}</div>
     </a>
   `;
 
@@ -130,13 +130,13 @@ function renderDetailPrimeStrip(item) {
     return `
       <a class="prime-part-node ${isCurrent ? "active" : ""}"
          href="item.html?slug=${encodeURIComponent(p.slug)}${fromSuffix}"
-         title="${escapeHtml(p.name)}（需求 ×${qty}，48h 均價 ${pm.avg}p）">
+         title="${escapeHtml(p.name)}（需求 ×${qty}，48h 均價 ${pm.avg} 白金）">
         <div class="prime-node-circle">
-          <img src="${p.thumb}" alt="" onerror="this.style.visibility='hidden'" />
+          <img src="${getItemThumb(p)}" alt="" onerror="handleImgFallback(this)" />
           <span class="prime-node-qty ${qty > 1 ? "multi" : ""}">×${qty}</span>
         </div>
         <div class="prime-node-name">${escapeHtml(shortName)}</div>
-        <div class="prime-node-price">${pm.avg > 0 ? pm.avg + "p" : "-"}</div>
+        <div class="prime-node-price">${pm.avg > 0 ? platHtml(pm.avg) : "-"}</div>
       </a>
     `;
   }).join("");
@@ -156,7 +156,7 @@ function renderDetailPrimeStrip(item) {
         <div class="prime-key-info">
           <span class="prime-key-label">最貴關鍵件</span>
           <strong class="prime-key-name">${escapeHtml(keyShort)}${keyQty > 1 ? ` ×${keyQty}` : ""}</strong>
-          <span class="prime-key-meta">${keyPartUnitPrice}p（佔散件 ${sharePct}%）</span>
+          <span class="prime-key-meta">${platHtml(keyPartUnitPrice)}（佔散件 ${sharePct}%）</span>
         </div>
         ${jumpLink}
       </div>
@@ -182,9 +182,9 @@ function renderDetailPrimeStrip(item) {
       <div class="prime-strip-summary">
         <div class="prime-summary-top">
           <div class="prime-summary-prices">
-            <span>整套 <strong style="color:var(--gold);">${cmp.setPrice > 0 ? cmp.setPrice + "p" : "-"}</strong></span>
+            <span>整套 <strong style="color:var(--gold);">${cmp.setPrice > 0 ? platHtml(cmp.setPrice) : "-"}</strong></span>
             <span class="prime-summary-vs">vs</span>
-            <span>散件和 <strong style="color:var(--green);">${cmp.partsTotal > 0 ? cmp.partsTotal + "p" : "-"}</strong></span>
+            <span>散件和 <strong style="color:var(--green);">${cmp.partsTotal > 0 ? platHtml(cmp.partsTotal) : "-"}</strong></span>
           </div>
           <div>${buildPrimeVerdictBadge(cmp)}</div>
         </div>
@@ -231,12 +231,12 @@ function renderDetailTelemetry(item, rankKey) {
   if (item.ducats && item.ducats > 0) {
     const ratio = getDucatsRatio(item, "48h");
     const boxCls = ratio >= 10 ? "trend-up" : "";
-    const subText = ratio > 0 ? `每白金換 ${ratio} 杜 (48h)` : "暫無 48h 均價";
+    const subHtml = ratio > 0 ? `每白金換 ${ducatHtml(ratio)} (48h)` : "暫無 48h 均價";
     ducatBoxHtml = `
       <div class="tele-box ${boxCls}" title="虛空商人杜卡德兌換價值">
         <div class="tele-label">杜卡德金幣價值</div>
-        <div class="tele-val" style="color:#fbbf24;">${item.ducats} 🪙</div>
-        <div class="tele-sub">${subText}</div>
+        <div class="tele-val" style="color:#fbbf24;">${ducatHtml(item.ducats)}</div>
+        <div class="tele-sub">${subHtml}</div>
       </div>
     `;
   } else {
@@ -277,28 +277,28 @@ function renderDetailKpi(item) {
     kpiEl.innerHTML = `
       <div class="kpi-card">
         <div class="kpi-label">完整 (Intact) 48h 均價</div>
-        <div class="kpi-value">${i48.avg} 白金</div>
-        <div class="kpi-sub">48h 成交 ${i48.vol} 筆 ｜ 90天均 ${i90.avg}p</div>
+        <div class="kpi-value">${platHtml(i48.avg)}</div>
+        <div class="kpi-sub">48h 成交 ${i48.vol} 筆 ｜ 90天均 ${platHtml(i90.avg)}</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">光輝 (Radiant) 48h 均價</div>
-        <div class="kpi-value">${r48.avg} 白金</div>
-        <div class="kpi-sub">48h 成交 ${r48.vol} 筆 ｜ 90天均 ${r90.avg}p</div>
+        <div class="kpi-value">${platHtml(r48.avg)}</div>
+        <div class="kpi-sub">48h 成交 ${r48.vol} 筆 ｜ 90天均 ${platHtml(r90.avg)}</div>
       </div>
     `;
   } else if (item.has_rank) {
-    const mx48 = item._stats["48h"].max, r048 = item._stats["48h"].r0;
-    const mx90 = item._stats["90d"].max, r090 = item._stats["90d"].r0;
+    const r048 = item._stats["48h"].r0, mx48 = item._stats["48h"].max;
+    const r090 = item._stats["90d"].r0, mx90 = item._stats["90d"].max;
     kpiEl.innerHTML = `
       <div class="kpi-card">
-        <div class="kpi-label">滿級 (R${item.max_rank}) 48h 均價</div>
-        <div class="kpi-value">${mx48.avg} 白金</div>
-        <div class="kpi-sub">48h 成交 ${mx48.vol} 筆 ｜ 90天均 ${mx90.avg}p</div>
+        <div class="kpi-label">0 級 (R0) 48h 均價</div>
+        <div class="kpi-value">${platHtml(r048.avg)}</div>
+        <div class="kpi-sub">48h 成交 ${r048.vol} 筆 ｜ 90天均 ${platHtml(r090.avg)}</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">0 級 (R0) 48h 均價</div>
-        <div class="kpi-value">${r048.avg} 白金</div>
-        <div class="kpi-sub">48h 成交 ${r048.vol} 筆 ｜ 90天均 ${r090.avg}p</div>
+        <div class="kpi-label">滿級 (R${item.max_rank}) 48h 均價</div>
+        <div class="kpi-value">${platHtml(mx48.avg)}</div>
+        <div class="kpi-sub">48h 成交 ${mx48.vol} 筆 ｜ 90天均 ${platHtml(mx90.avg)}</div>
       </div>
     `;
   } else {
@@ -308,18 +308,18 @@ function renderDetailKpi(item) {
       <div class="kpi-card">
         <div class="kpi-label">散件 vs 整套建議（48h）</div>
         <div style="margin-top:6px;">${buildPrimeVerdictBadge(cmp)}</div>
-        <div class="kpi-sub" style="color:var(--muted); margin-top:6px;">整套 ${cmp.setPrice}p vs 散件和 ${cmp.partsTotal}p</div>
+        <div class="kpi-sub" style="color:var(--muted); margin-top:6px;">整套 ${platHtml(cmp.setPrice)} vs 散件和 ${platHtml(cmp.partsTotal)}</div>
       </div>
     ` : "";
     kpiEl.innerHTML = `
       <div class="kpi-card">
         <div class="kpi-label">48 小時成交均價</div>
-        <div class="kpi-value">${m48.avg} 白金</div>
+        <div class="kpi-value">${platHtml(m48.avg)}</div>
         <div class="kpi-sub">48h 成交 ${m48.vol} 筆</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">90 天長期均價</div>
-        <div class="kpi-value" style="color:#d6e0ea;">${m90.avg} 白金</div>
+        <div class="kpi-value" style="color:#d6e0ea;">${platHtml(m90.avg)}</div>
         <div class="kpi-sub" style="color:var(--muted);">90天共 ${m90.vol} 筆（${m90.days} 天有交易）</div>
       </div>
       ${cmpCard}
@@ -342,17 +342,20 @@ function renderDetailCompareTab(item) {
       const isCurrent = p.slug === item.slug;
       return `
         <div class="part-mini-card ${isCurrent ? "current-part" : ""}">
-          <div>
-            <div style="font-size:0.88rem; font-weight:700;">
-              ${p.name}${qty > 1 ? `<span class="qty-tag">×${qty}</span>` : ""}
-            </div>
-            <div style="font-size:0.78rem; color:var(--muted);">
-              48h：<strong style="color:var(--gold);">${p48.avg}p</strong> (${p48.vol}筆) ｜ 90天：${p90.avg}p
+          <div class="part-mini-left">
+            <img class="part-mini-thumb" src="${getItemThumb(p)}" alt="" onerror="handleImgFallback(this)" />
+            <div>
+              <div style="font-size:0.88rem; font-weight:700;">
+                ${p.name}${qty > 1 ? `<span class="qty-tag">×${qty}</span>` : ""}
+              </div>
+              <div style="font-size:0.78rem; color:var(--muted);">
+                48h：<strong style="color:var(--gold);">${platHtml(p48.avg)}</strong> (${p48.vol}筆) ｜ 90天：${platHtml(p90.avg)}
+              </div>
             </div>
           </div>
-          <div style="display:flex; gap:5px;">
+          <div style="display:flex; gap:6px;">
             ${!isCurrent ? `<a class="mini-btn" href="item.html?slug=${encodeURIComponent(p.slug)}${fromSuffix}">切換</a>` : ""}
-            <a class="mini-btn" href="${p.url}" target="_blank" rel="noopener">WFM ↗</a>
+            <a class="mini-btn" href="${p.url}" target="_blank" rel="noopener">購買 ↗</a>
           </div>
         </div>
       `;
@@ -365,8 +368,8 @@ function renderDetailCompareTab(item) {
           <div>${buildPrimeVerdictBadge(cmp48)}</div>
         </div>
         <div style="display:flex; flex-wrap:wrap; gap:18px; font-size:0.88rem; color:var(--muted); margin-bottom:14px;">
-          <div>48h 整套：<strong style="color:var(--gold);">${cmp48.setPrice}p</strong> vs 散件和 <strong style="color:var(--green);">${cmp48.partsTotal}p</strong></div>
-          ${cmp90 ? `<div>90天 整套：<strong style="color:#d6e0ea;">${cmp90.setPrice}p</strong> vs 散件和 <strong>${cmp90.partsTotal}p</strong></div>` : ""}
+          <div>48h 整套：<strong style="color:var(--gold);">${platHtml(cmp48.setPrice)}</strong> vs 散件和 <strong style="color:var(--green);">${platHtml(cmp48.partsTotal)}</strong></div>
+          ${cmp90 ? `<div>90天 整套：<strong style="color:#d6e0ea;">${platHtml(cmp90.setPrice)}</strong> vs 散件和 <strong>${platHtml(cmp90.partsTotal)}</strong></div>` : ""}
         </div>
         <div class="parts-breakdown">${partsHtml}</div>
       </div>
@@ -383,10 +386,10 @@ function renderDetailCompareTab(item) {
           <div>
             <div style="font-size:0.9rem; font-weight:700;">${tier.label}</div>
             <div style="font-size:0.78rem; color:var(--muted);">
-              48h：<strong style="color:var(--gold);">${m48.avg > 0 ? m48.avg + "p" : "無成交"}</strong> (${m48.vol}筆)
+              48h：<strong style="color:var(--gold);">${m48.avg > 0 ? platHtml(m48.avg) : "無成交"}</strong> (${m48.vol}筆)
             </div>
             <div style="font-size:0.76rem; color:var(--muted);">
-              90天：${m90.avg > 0 ? m90.avg + "p" : "無成交"} (${m90.vol}筆)
+              90天：${m90.avg > 0 ? platHtml(m90.avg) : "無成交"} (${m90.vol}筆)
             </div>
           </div>
           <button class="mini-btn" onclick="openRelicChartTier('${tier.key}')">看曲線</button>
@@ -412,22 +415,22 @@ function renderDetailCompareTab(item) {
       <div class="subpanel-box">
         <div class="subpanel-title">
           <span>0 等 vs 滿等 (R${item.max_rank}) 強化價差</span>
-          ${sp48.complete ? `<span class="${sp48.diff > 0 ? "verdict-parts" : "verdict-warn"}">48h 升滿 ${sp48.diff > 0 ? "+" : ""}${sp48.diff}p</span>` : ""}
+          ${sp48.complete ? `<span class="${sp48.diff > 0 ? "verdict-parts" : "verdict-warn"}">48h 升滿 ${sp48.diff > 0 ? "+" : ""}${platHtml(sp48.diff)}</span>` : ""}
         </div>
         <div class="parts-breakdown">
           <div class="part-mini-card">
             <div>
               <div style="font-weight:700;">0 級 (Rank 0)</div>
-              <div style="font-size:0.8rem; color:var(--muted);">48h：<strong style="color:var(--gold);">${sp48.r0Price}p</strong> (${sp48.r0Vol}筆)</div>
-              <div style="font-size:0.78rem; color:var(--muted);">90天：${sp90.r0Price}p (${sp90.r0Vol}筆)</div>
+              <div style="font-size:0.8rem; color:var(--muted);">48h：<strong style="color:var(--gold);">${platHtml(sp48.r0Price)}</strong> (${sp48.r0Vol}筆)</div>
+              <div style="font-size:0.78rem; color:var(--muted);">90天：${platHtml(sp90.r0Price)} (${sp90.r0Vol}筆)</div>
               <div style="font-size:0.76rem; color:var(--teal); margin-top:3px;">CP 評估：${pmR0.label}（${pmR0.score}）</div>
             </div>
           </div>
           <div class="part-mini-card">
             <div>
               <div style="font-weight:700;">滿級 (Rank ${item.max_rank})</div>
-              <div style="font-size:0.8rem; color:var(--muted);">48h：<strong style="color:var(--gold);">${sp48.maxPrice}p</strong> (${sp48.maxVol}筆)</div>
-              <div style="font-size:0.78rem; color:var(--muted);">90天：${sp90.maxPrice}p (${sp90.maxVol}筆)</div>
+              <div style="font-size:0.8rem; color:var(--muted);">48h：<strong style="color:var(--gold);">${platHtml(sp48.maxPrice)}</strong> (${sp48.maxVol}筆)</div>
+              <div style="font-size:0.78rem; color:var(--muted);">90天：${platHtml(sp90.maxPrice)} (${sp90.maxVol}筆)</div>
               <div style="font-size:0.76rem; color:var(--teal); margin-top:3px;">CP 評估：${pmMax.label}（${pmMax.score}）</div>
             </div>
           </div>
@@ -445,13 +448,13 @@ function renderDetailCompareTab(item) {
         <div class="part-mini-card">
           <div>
             <div style="font-weight:700;">近 48 小時</div>
-            <div style="font-size:0.82rem; color:var(--muted);">均價 <strong style="color:var(--gold);">${m48.avg}p</strong> ｜ 成交 ${m48.vol} 筆</div>
+            <div style="font-size:0.82rem; color:var(--muted);">均價 <strong style="color:var(--gold);">${platHtml(m48.avg)}</strong> ｜ 成交 ${m48.vol} 筆</div>
           </div>
         </div>
         <div class="part-mini-card">
           <div>
             <div style="font-weight:700;">近 90 天</div>
-            <div style="font-size:0.82rem; color:var(--muted);">均價 <strong style="color:var(--gold);">${m90.avg}p</strong> ｜ 成交 ${m90.vol} 筆（${m90.days} 天）</div>
+            <div style="font-size:0.82rem; color:var(--muted);">均價 <strong style="color:var(--gold);">${platHtml(m90.avg)}</strong> ｜ 成交 ${m90.vol} 筆（${m90.days} 天）</div>
           </div>
         </div>
       </div>
@@ -459,36 +462,116 @@ function renderDetailCompareTab(item) {
   `;
 }
 
+function resolveRelicSlugFromText(locText) {
+  if (!locText || !window.WF_DATA) return "";
+  const clean = locText.replace(/^\[[^\]]+\]\s*/, "").trim();
+  const zhMatch = clean.match(/^(古紀|前紀|中紀|後紀|安魂|先鋒)\s+([A-Z0-9]+)/i);
+  if (zhMatch) {
+    const eraMap = { "古紀": "lith", "前紀": "meso", "中紀": "neo", "後紀": "axi", "安魂": "requiem", "先鋒": "vanguard" };
+    const cand = `${eraMap[zhMatch[1]]}_${zhMatch[2].toLowerCase()}_relic`;
+    if (window.WF_DATA.items.some(it => it.slug === cand)) return cand;
+  }
+  const enMatch = clean.match(/^(Lith|Meso|Neo|Axi|Requiem|Vanguard)\s+([A-Z0-9]+)/i);
+  if (enMatch) {
+    const cand = `${enMatch[1].toLowerCase()}_${enMatch[2].toLowerCase()}_relic`;
+    if (window.WF_DATA.items.some(it => it.slug === cand)) return cand;
+  }
+  return "";
+}
+
+function buildRelicRewardsHtml(descText) {
+  const byName = new Map();
+  if (window.WF_DATA && Array.isArray(window.WF_DATA.items)) {
+    window.WF_DATA.items.forEach(it => {
+      if (it.name) byName.set(it.name.trim(), it.slug);
+    });
+  }
+
+  return descText.split("\n").map(line => {
+    const m = line.match(/^(金（稀有）|銀（罕見）|銅（普通）)：(.*)$/);
+    if (!m) {
+      return `<div class="relic-reward-line">${escapeHtml(line)}</div>`;
+    }
+    const tierLabel = m[1];
+    const cls = tierLabel.startsWith("金") ? "tier-rare" : (tierLabel.startsWith("銀") ? "tier-uncommon" : "tier-common");
+    const itemsHtml = m[2].split("、").map(rawName => {
+      const n = rawName.trim();
+      const targetSlug = byName.get(n) || byName.get(n.replace(/\s*藍圖$/, ""));
+      if (targetSlug) {
+        return `<a class="relic-reward-chip" href="item.html?slug=${encodeURIComponent(targetSlug)}&from=prime_part">${escapeHtml(n)} ↗</a>`;
+      }
+      return `<span class="relic-reward-chip static">${escapeHtml(n)}</span>`;
+    }).join("");
+
+    return `
+      <div class="relic-reward-row">
+        <span class="relic-tier-tag ${cls}">${tierLabel}</span>
+        <div class="relic-reward-chips">${itemsHtml}</div>
+      </div>
+    `;
+  }).join("");
+}
+
 function renderDetailDropsTab(item, wikiUrl) {
   const container = document.getElementById("tabPaneDrops");
 
   const descTitle = item.category === "relic"
-    ? "遺物內含獎勵一覽"
+    ? "遺物內含獎勵一覽（點擊可直達該部件頁面）"
     : ((item.category === "arcane" || item.category === "mod") ? "滿級效果說明" : "物品描述");
 
-  const descHtml = item.description
-    ? `<div class="subpanel-box">
-         <div class="subpanel-title"><span>${descTitle}</span></div>
-         <p style="font-size:0.9rem; color:#cfd8e2; line-height:1.7; white-space:pre-line;">${escapeHtml(item.description)}</p>
-       </div>`
-    : "";
+  let descHtml = "";
+  if (item.description) {
+    if (item.category === "relic" && /金（稀有）|銀（罕見）|銅（普通）/.test(item.description)) {
+      descHtml = `
+        <div class="subpanel-box">
+          <div class="subpanel-title"><span>${descTitle}</span></div>
+          <div class="relic-rewards-list">${buildRelicRewardsHtml(item.description)}</div>
+        </div>
+      `;
+    } else {
+      descHtml = `
+        <div class="subpanel-box">
+          <div class="subpanel-title"><span>${descTitle}</span></div>
+          <p style="font-size:0.9rem; color:#cfd8e2; line-height:1.7; white-space:pre-line;">${escapeHtml(item.description)}</p>
+        </div>
+      `;
+    }
+  }
 
   const dropTitle = item.category === "prime_part"
-    ? "對應遺物來源（完整 ~ 光輝機率）"
-    : (PRIME_COMPARE_CATS.has(item.category) ? "各部件主要遺物來源" : "主要掉落來源");
+    ? "對應遺物來源（點擊遺物可直接跳轉）"
+    : (PRIME_COMPARE_CATS.has(item.category) ? "各部件對應遺物來源（點擊遺物可直接跳轉）" : "主要掉落來源");
 
   let dropsHtml = "";
   if (Array.isArray(item.drops) && item.drops.length > 0) {
     const list = item.drops.map(d => {
-      const loc = escapeHtml(d.location || d[0] || "");
-      const ch = escapeHtml(d.chance || d[1] || "");
+      const rawLoc = d.location || d[0] || "";
+      const rawCh = d.chance || d[1] || "";
+      const relicSlug = d.slug || d[2] || resolveRelicSlugFromText(rawLoc);
+      const loc = escapeHtml(rawLoc);
+      const ch = escapeHtml(rawCh);
+
+      if (relicSlug) {
+        return `
+          <a class="drop-item-card drop-item-link"
+             href="item.html?slug=${encodeURIComponent(relicSlug)}&from=relic"
+             title="點擊查看 ${loc} 的價格與掉落位置">
+            <span class="drop-loc-text"><span class="drop-relic-dot"></span>${loc}</span>
+            <span class="drop-right-group">
+              ${ch ? `<strong class="drop-chance">${ch}</strong>` : ""}
+              <span class="drop-jump-arrow">前往 →</span>
+            </span>
+          </a>
+        `;
+      }
       return `
         <div class="drop-item-card">
-          <span style="color:var(--text);">${loc}</span>
-          <strong style="color:var(--teal); white-space:nowrap;">${ch}</strong>
+          <span class="drop-loc-text">${loc}</span>
+          <strong class="drop-chance">${ch}</strong>
         </div>
       `;
     }).join("");
+
     dropsHtml = `
       <div class="subpanel-box">
         <div class="subpanel-title">
@@ -504,7 +587,7 @@ function renderDetailDropsTab(item, wikiUrl) {
       ? (item.category === "relic"
           ? "此遺物目前查無常駐任務掉落（可能已進入 Prime 寶庫或僅由 Prime 重生兌換）。"
           : "此物品查無常駐任務掉落表（可能為集團／NPC 商店兌換、虛空商人、活動限定或入庫品），可點右上角前往官方 Wiki 確認取得方式。")
-      : "目前 <code>data.js</code> 尚未同步交易稅、描述與掉落表。<br/>請在終端機執行 <code>python fetch_data.py --meta</code>（約 5～10 秒）即可完成寫入。";
+      : "目前 <code>data.js</code> 尚未同步交易稅、中文描述與掉落表。<br/>請在終端機執行 <code>python fetch_data.py --meta</code>（約 8～12 秒）即可完成寫入。";
 
     dropsHtml = `
       <div class="subpanel-box">
@@ -721,15 +804,15 @@ function initItemPage() {
   fromCategory = CATEGORY_NAMES[fromParam] ? fromParam : "";
 
   const dataReady = initCommonData();
-  renderNavbar(fromCategory || "home");
-  bindGlobalSearch("heroSearchInput", "clearHeroSearch", "searchDropdown");
+  renderNavbar(fromCategory || "item");
 
+  const topNavWrap = document.getElementById("itemTopNav");
   const backBtn = document.getElementById("backToRankBtn");
-  if (fromCategory) {
+  if (fromCategory && topNavWrap && backBtn) {
     backBtn.href = `ranking.html?cat=${encodeURIComponent(fromCategory)}`;
     const backName = fromCategory === "profit" ? CATEGORY_NAMES.profit : `${CATEGORY_NAMES[fromCategory]}排行榜`;
     backBtn.textContent = `← 返回${backName}`;
-    backBtn.classList.remove("hidden");
+    topNavWrap.classList.remove("hidden");
   }
 
   if (!dataReady) {
@@ -749,16 +832,21 @@ function initItemPage() {
   activeItem = item;
   document.title = `${item.name} | Warframe Market`;
 
-  const searchInput = document.getElementById("heroSearchInput");
-  searchInput.value = item.name;
-  document.getElementById("clearHeroSearch").classList.remove("hidden");
+  // 仿 WFM：自動把目前物品名稱帶入頂部中央搜尋欄，方便快速清除改搜其他物品
+  const navSearchInput = document.getElementById("navSearchInput");
+  const clearNavSearch = document.getElementById("clearNavSearch");
+  if (navSearchInput) {
+    navSearchInput.value = item.name;
+    if (clearNavSearch) clearNavSearch.classList.remove("hidden");
+  }
 
   const detailPanel = document.getElementById("detailPanel");
   detailPanel.className = `item-detail-card ${getThemeClass(item)}`;
 
   const thumbEl = document.getElementById("detailThumb");
-  thumbEl.src = item.thumb;
-  thumbEl.style.visibility = item.thumb ? "visible" : "hidden";
+  thumbEl.onerror = () => handleImgFallback(thumbEl);
+  thumbEl.src = getItemThumb(item);
+  thumbEl.style.visibility = "visible";
 
   const enName = item.en_name || slugToEnglish(item.slug);
   const wikiUrl = buildWikiUrl(item);
@@ -814,10 +902,10 @@ function initItemPage() {
     rankWrap.classList.remove("hidden");
     rankLabel.textContent = "等級篩選";
     rankSelect.innerHTML = `
-      <option value="max">等級: 滿等 (R${item.max_rank})</option>
       <option value="r0">等級: 0</option>
+      <option value="max">等級: 滿等 (R${item.max_rank})</option>
     `;
-    chartRank = ["max", "r0"].includes(rankParam) ? rankParam : "max";
+    chartRank = ["r0", "max"].includes(rankParam) ? rankParam : "r0";
     rankSelect.value = chartRank;
   } else {
     rankWrap.classList.add("hidden");
